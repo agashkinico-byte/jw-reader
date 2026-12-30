@@ -14,8 +14,8 @@ Built in pure **Go (`CGO_ENABLED=0`)** with embedded UI and SQLite — no Python
 | Operating System | File Name | Who Is It For |
 | :--- | :--- | :--- |
 | **Windows (64-bit)** | [`JW_Reader_v2.0_Windows_64bit_Portable.zip`](https://github.com/agashkinico-byte/jw-reader/releases/latest) | Windows 8, 8.1, 10, and 11 (64-bit) |
-| **macOS Apple Silicon** | [`JW_Reader_v2.0_macOS_Apple_Silicon_M1-M4.dmg`](https://github.com/agashkinico-byte/jw-reader/releases/latest) | Mac with M1, M2, M3, or M4 chip |
-| **macOS Intel** | [`JW_Reader_v2.0_macOS_Intel_Sierra_to_Sonoma.dmg`](https://github.com/agashkinico-byte/jw-reader/releases/latest) | Intel Mac (macOS Sierra 10.12 – Sonoma 14) |
+| **macOS Apple Silicon** | [`JW_Reader_v2.0_macOS_Apple_Silicon_M1-M4.zip`](https://github.com/agashkinico-byte/jw-reader/releases/latest) | Mac with M1, M2, M3, or M4 chip |
+| **macOS Intel** | [`JW_Reader_v2.0_macOS_Intel_Sierra_to_Sonoma.zip`](https://github.com/agashkinico-byte/jw-reader/releases/latest) | Intel Mac (macOS Sierra 10.12 – Sonoma 14) |
 | **Linux (64-bit)** | [`JW_Reader_v2.0_Linux_64bit_Mint_Ubuntu_Debian_Arch.tar.gz`](https://github.com/agashkinico-byte/jw-reader/releases/latest) | Linux Mint, Ubuntu, Debian, Arch, Fedora (64-bit) |
 | **Linux (32-bit)** | [`JW_Reader_v2.0_Linux_32bit_Older_PCs.tar.gz`](https://github.com/agashkinico-byte/jw-reader/releases/latest) | Older 32-bit Linux PCs (fast Lite Mode) |
 
@@ -28,8 +28,8 @@ Built in pure **Go (`CGO_ENABLED=0`)** with embedded UI and SQLite — no Python
 4. All publications, notes, playlists, and media stay neatly inside **`JW_Reader\library\`**.
 
 #### 🍎 macOS (Apple Silicon & Intel)
-1. Download **`JW_Reader_v2.0_macOS_Apple_Silicon_M1-M4.dmg`** (M1–M4) or **`JW_Reader_v2.0_macOS_Intel_Sierra_to_Sonoma.dmg`** (Intel).
-2. Double-click the `.dmg` file and drag **`JW_Reader.app`** into **Applications**.
+1. Download **`JW_Reader_v2.0_macOS_Apple_Silicon_M1-M4.zip`** (M1–M4) or **`JW_Reader_v2.0_macOS_Intel_Sierra_to_Sonoma.zip`** (Intel).
+2. Double-click the `.zip` file to unpack **`JW_Reader.app`**, then drag it into **Applications**.
 3. Open **Applications**, **Right-click** **`JW_Reader.app`** → **Open** → click **Open** (first launch only).
 4. All data is stored automatically in `~/Library/Application Support/JW_Reader/library/`.
 
@@ -60,8 +60,8 @@ Built in pure **Go (`CGO_ENABLED=0`)** with embedded UI and SQLite — no Python
 | Операционная система | Имя файла | Для кого подходит |
 | :--- | :--- | :--- |
 | **Windows (64-bit)** | [`JW_Reader_v2.0_Windows_64bit_Portable.zip`](https://github.com/agashkinico-byte/jw-reader/releases/latest) | Windows 8, 8.1, 10 и 11 (64-бит) |
-| **macOS Apple Silicon** | [`JW_Reader_v2.0_macOS_Apple_Silicon_M1-M4.dmg`](https://github.com/agashkinico-byte/jw-reader/releases/latest) | Mac на чипах M1, M2, M3, M4 |
-| **macOS Intel** | [`JW_Reader_v2.0_macOS_Intel_Sierra_to_Sonoma.dmg`](https://github.com/agashkinico-byte/jw-reader/releases/latest) | Mac на процессорах Intel (Sierra 10.12 – Sonoma 14) |
+| **macOS Apple Silicon** | [`JW_Reader_v2.0_macOS_Apple_Silicon_M1-M4.zip`](https://github.com/agashkinico-byte/jw-reader/releases/latest) | Mac на чипах M1, M2, M3, M4 |
+| **macOS Intel** | [`JW_Reader_v2.0_macOS_Intel_Sierra_to_Sonoma.zip`](https://github.com/agashkinico-byte/jw-reader/releases/latest) | Mac на процессорах Intel (Sierra 10.12 – Sonoma 14) |
 | **Linux (64-bit)** | [`JW_Reader_v2.0_Linux_64bit_Mint_Ubuntu_Debian_Arch.tar.gz`](https://github.com/agashkinico-byte/jw-reader/releases/latest) | Linux Mint, Ubuntu, Debian, Arch, Fedora (64-бит) |
 | **Linux (32-bit)** | [`JW_Reader_v2.0_Linux_32bit_Older_PCs.tar.gz`](https://github.com/agashkinico-byte/jw-reader/releases/latest) | Старые 32-битные ПК с Linux (быстрый Lite Mode) |
 
@@ -74,8 +74,8 @@ Built in pure **Go (`CGO_ENABLED=0`)** with embedded UI and SQLite — no Python
 4. Все публикации, заметки, плейлисты и медиа аккуратно хранятся в одной подпапке **`JW_Reader\library\`**.
 
 #### 🍎 macOS (Apple Silicon и Intel)
-1. Скачайте **`JW_Reader_v2.0_macOS_Apple_Silicon_M1-M4.dmg`** (для M1–M4) или **`JW_Reader_v2.0_macOS_Intel_Sierra_to_Sonoma.dmg`** (для Intel Mac).
-2. Откройте `.dmg` двойным кликом и перетащите **`JW_Reader.app`** в папку **Программы (Applications)**.
+1. Скачайте **`JW_Reader_v2.0_macOS_Apple_Silicon_M1-M4.zip`** (для M1–M4) или **`JW_Reader_v2.0_macOS_Intel_Sierra_to_Sonoma.zip`** (для Intel Mac).
+2. Откройте `.zip` двойным кликом, чтобы распаковать **`JW_Reader.app`**, и перетащите его в **Программы (Applications)**.
 3. Откройте **Программы**, нажмите **правой кнопкой** по **`JW_Reader.app`** → **Открыть** → **Открыть** (только при первом запуске).
 4. Все данные автоматически сохраняются в `~/Library/Application Support/JW_Reader/library/`.
 

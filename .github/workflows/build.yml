@@ -164,54 +164,16 @@ jobs:
           make_linux_pkg "raw/jw-reader-linux-386"   "JW_Reader_v2.0_Linux_32bit_Older_PCs.tar.gz" "--lite"
           ls -lh dist/
 
-      - name: Upload Windows & Linux packages + raw macOS binaries
-        uses: actions/upload-artifact@v4
-        with:
-          name: jw-reader-v2-stage
-          path: |
-            dist/JW_Reader_v2.0_Windows_64bit_Portable.zip
-            dist/JW_Reader_v2.0_Linux_64bit_Mint_Ubuntu_Debian_Arch.tar.gz
-            dist/JW_Reader_v2.0_Linux_32bit_Older_PCs.tar.gz
-            raw/jw-reader-darwin-amd64
-            raw/jw-reader-darwin-arm64
-          if-no-files-found: error
-
-  package-macos-dmgs:
-    name: Package Native macOS .app Bundles & .dmg (Apple Silicon + Intel)
-    needs: [build-go-packages]
-    runs-on: macos-latest
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Download compiled macOS Go binaries
-        uses: actions/download-artifact@v4
-        with:
-          name: jw-reader-v2-stage
-          path: stage
-
-      - name: Build icon.icns and package Apple Silicon & Intel .dmg images
-        shell: bash
+      - name: Package Native macOS .app bundles (Apple Silicon M1-M4 & Intel Sierra–Sonoma)
         run: |
           set -euo pipefail
-          mkdir -p dist
+          python3 -m pip install --quiet pillow
+          python3 -c "from PIL import Image; Image.open('ui/icon.png').save('icon.icns', format='ICNS')"
 
-          ICONSET="JW_Reader.iconset"
-          rm -rf "$ICONSET"
-          mkdir -p "$ICONSET"
-          for sz in 16 32 128 256 512; do
-            sips -z "$sz" "$sz" ui/icon.png --out "$ICONSET/icon_${sz}x${sz}.png" >/dev/null
-            sz2=$((sz * 2))
-            sips -z "$sz2" "$sz2" ui/icon.png --out "$ICONSET/icon_${sz}x${sz}@2x.png" >/dev/null
-          done
-          iconutil -c icns "$ICONSET" -o icon.icns
-
-          build_dmg() {
+          make_mac_app_zip() {
             local BIN_PATH="$1"
-            local DMG_NAME="$2"
-            local VOL_NAME="$3"
-            local STAGE_DIR="dmg_stage"
+            local ZIP_NAME="$2"
+            local STAGE_DIR="stage_mac"
             local APP="$STAGE_DIR/JW_Reader.app"
 
             rm -rf "$STAGE_DIR"
@@ -253,41 +215,33 @@ jobs:
           </plist>
           PLIST
 
-            codesign --force --deep --sign - "$APP"
-            ln -s /Applications "$STAGE_DIR/Applications"
-            hdiutil create -volname "$VOL_NAME" -srcfolder "$STAGE_DIR" -ov -format UDZO "dist/$DMG_NAME"
+            (cd "$STAGE_DIR" && zip -r -9 "../dist/${ZIP_NAME}" JW_Reader.app)
           }
 
-          build_dmg "stage/raw/jw-reader-darwin-arm64" "JW_Reader_v2.0_macOS_Apple_Silicon_M1-M4.dmg" "JW Reader v2.0 (Apple Silicon)"
-          build_dmg "stage/raw/jw-reader-darwin-amd64" "JW_Reader_v2.0_macOS_Intel_Sierra_to_Sonoma.dmg" "JW Reader v2.0 (Intel)"
+          make_mac_app_zip "raw/jw-reader-darwin-arm64" "JW_Reader_v2.0_macOS_Apple_Silicon_M1-M4.zip"
+          make_mac_app_zip "raw/jw-reader-darwin-amd64" "JW_Reader_v2.0_macOS_Intel_Sierra_to_Sonoma.zip"
           ls -lh dist/
 
-      - name: Upload macOS .dmg artifacts
+      - name: Upload all 5 v2.0.0 release packages
         uses: actions/upload-artifact@v4
         with:
-          name: jw-reader-v2-macos-dmgs
-          path: dist/JW_Reader_v2.0_macOS_*.dmg
+          name: jw-reader-v2-dist
+          path: dist/JW_Reader_v2.0_*
           if-no-files-found: error
 
   publish-release:
     name: Keep v1.0.0 (Python) Clean & Publish v2.0.0 (Go Edition)
-    needs: [build-go-packages, package-macos-dmgs]
+    needs: [build-go-packages]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: write
 
     steps:
-      - name: Download Windows & Linux packages
+      - name: Download all 5 v2.0.0 packages
         uses: actions/download-artifact@v4
         with:
-          name: jw-reader-v2-stage
-          path: release-assets
-
-      - name: Download macOS DMGs
-        uses: actions/download-artifact@v4
-        with:
-          name: jw-reader-v2-macos-dmgs
+          name: jw-reader-v2-dist
           path: release-assets/dist
 
       - name: Keep v1.0.0 release clean as original Python Edition archive
@@ -355,8 +309,8 @@ jobs:
             | Operating System | File Name | Who Is It For |
             | :--- | :--- | :--- |
             | **Windows (64-bit)** | **`JW_Reader_v2.0_Windows_64bit_Portable.zip`** | Windows 8, 8.1, 10, and 11 (64-bit) |
-            | **macOS Apple Silicon** | **`JW_Reader_v2.0_macOS_Apple_Silicon_M1-M4.dmg`** | Mac computers with M1, M2, M3, or M4 chips |
-            | **macOS Intel** | **`JW_Reader_v2.0_macOS_Intel_Sierra_to_Sonoma.dmg`** | Intel Mac computers (macOS Sierra 10.12 – Sonoma 14) |
+            | **macOS Apple Silicon** | **`JW_Reader_v2.0_macOS_Apple_Silicon_M1-M4.zip`** | Mac computers with M1, M2, M3, or M4 chips |
+            | **macOS Intel** | **`JW_Reader_v2.0_macOS_Intel_Sierra_to_Sonoma.zip`** | Intel Mac computers (macOS Sierra 10.12 – Sonoma 14) |
             | **Linux (64-bit)** | **`JW_Reader_v2.0_Linux_64bit_Mint_Ubuntu_Debian_Arch.tar.gz`** | Linux Mint, Ubuntu, Debian, Arch, Fedora (64-bit) |
             | **Linux (32-bit)** | **`JW_Reader_v2.0_Linux_32bit_Older_PCs.tar.gz`** | Older 32-bit Linux PCs (starts in fast Lite Mode) |
 
@@ -372,11 +326,11 @@ jobs:
             4. Done! No console window will appear, and all downloaded books, media, notes, and playlists stay neatly inside **`JW_Reader\library\`**.
 
             #### 🍎 macOS — Apple Silicon (`M1–M4`) or Intel (`Sierra 10.12+`)
-            1. Download the `.dmg` file for your Mac:
-               - **M1 / M2 / M3 / M4 Mac:** `JW_Reader_v2.0_macOS_Apple_Silicon_M1-M4.dmg`
-               - **Intel Mac (2010–2020):** `JW_Reader_v2.0_macOS_Intel_Sierra_to_Sonoma.dmg`
-            2. Double-click the downloaded `.dmg` file to open it.
-            3. Drag **`JW_Reader.app`** into the **Applications** folder shortcut.
+            1. Download the `.zip` package for your Mac:
+               - **M1 / M2 / M3 / M4 Mac:** `JW_Reader_v2.0_macOS_Apple_Silicon_M1-M4.zip`
+               - **Intel Mac (2010–2020):** `JW_Reader_v2.0_macOS_Intel_Sierra_to_Sonoma.zip`
+            2. Double-click the downloaded `.zip` file to unpack **`JW_Reader.app`**.
+            3. Drag **`JW_Reader.app`** into your **Applications** folder.
             4. Open **Applications**, **Right-click** (or Control-click) **`JW_Reader.app`** → select **Open** → click **Open** to confirm the first launch.
             5. Done! All your library data is saved automatically in `~/Library/Application Support/JW_Reader/library/`.
 
@@ -408,8 +362,8 @@ jobs:
             | Операционная система | Имя файла | Для кого подходит |
             | :--- | :--- | :--- |
             | **Windows (64-bit)** | **`JW_Reader_v2.0_Windows_64bit_Portable.zip`** | Windows 8, 8.1, 10 и 11 (64-бит) |
-            | **macOS Apple Silicon** | **`JW_Reader_v2.0_macOS_Apple_Silicon_M1-M4.dmg`** | Компьютеры Mac на процессорах M1, M2, M3, M4 |
-            | **macOS Intel** | **`JW_Reader_v2.0_macOS_Intel_Sierra_to_Sonoma.dmg`** | Компьютеры Mac на процессорах Intel (Sierra 10.12 – Sonoma 14) |
+            | **macOS Apple Silicon** | **`JW_Reader_v2.0_macOS_Apple_Silicon_M1-M4.zip`** | Компьютеры Mac на процессорах M1, M2, M3, M4 |
+            | **macOS Intel** | **`JW_Reader_v2.0_macOS_Intel_Sierra_to_Sonoma.zip`** | Компьютеры Mac на процессорах Intel (Sierra 10.12 – Sonoma 14) |
             | **Linux (64-bit)** | **`JW_Reader_v2.0_Linux_64bit_Mint_Ubuntu_Debian_Arch.tar.gz`** | Linux Mint, Ubuntu, Debian, Arch, Fedora (64-бит) |
             | **Linux (32-bit)** | **`JW_Reader_v2.0_Linux_32bit_Older_PCs.tar.gz`** | Старые 32-битные ПК с Linux (запуск в быстром Lite Mode) |
 
@@ -425,11 +379,11 @@ jobs:
             4. Готово! Окно командной строки не появляется, а все скачанные книги, медиа, заметки и плейлисты будут аккуратно храниться в одной подпапке **`JW_Reader\library\`**.
 
             #### 🍎 macOS — Apple Silicon (`M1–M4`) или Intel (`Sierra 10.12+`)
-            1. Скачайте образ `.dmg` для вашего Mac:
-               - **Mac на чипах M1 / M2 / M3 / M4:** `JW_Reader_v2.0_macOS_Apple_Silicon_M1-M4.dmg`
-               - **Mac на процессоре Intel (2010–2020):** `JW_Reader_v2.0_macOS_Intel_Sierra_to_Sonoma.dmg`
-            2. Откройте скачанный `.dmg` двойным кликом.
-            3. Перетащите значок **`JW_Reader.app`** в папку **Applications (Программы)**.
+            1. Скачайте архив `.zip` для вашего Mac:
+               - **Mac на чипах M1 / M2 / M3 / M4:** `JW_Reader_v2.0_macOS_Apple_Silicon_M1-M4.zip`
+               - **Mac на процессоре Intel (2010–2020):** `JW_Reader_v2.0_macOS_Intel_Sierra_to_Sonoma.zip`
+            2. Откройте скачанный `.zip` двойным кликом — распакуется готовое приложение **`JW_Reader.app`**.
+            3. Перетащите **`JW_Reader.app`** в папку **Applications (Программы)**.
             4. Откройте **Программы**, нажмите **правой кнопкой мыши** (или с зажатой `Control`) по **`JW_Reader.app`** → **Открыть** → подтвердите **Открыть** (это нужно сделать только при первом запуске).
             5. Готово! Программа откроется в чистом окне приложения, а все ваши данные будут автоматически сохраняться в `~/Library/Application Support/JW_Reader/library/`.
 
@@ -449,7 +403,7 @@ jobs:
             - **Учебная Библия (`nwtsty`) + 3-блочный Путеводитель (`rsg`), Текст на день (`es`), Единая Библиотека и Каталог v4, мультиязычность (`EN / RU / ES / DE / FR` и др.) и встроенный HTTP / SOCKS5 прокси.**
           files: |
             release-assets/dist/JW_Reader_v2.0_Windows_64bit_Portable.zip
-            release-assets/dist/JW_Reader_v2.0_macOS_Apple_Silicon_M1-M4.dmg
-            release-assets/dist/JW_Reader_v2.0_macOS_Intel_Sierra_to_Sonoma.dmg
+            release-assets/dist/JW_Reader_v2.0_macOS_Apple_Silicon_M1-M4.zip
+            release-assets/dist/JW_Reader_v2.0_macOS_Intel_Sierra_to_Sonoma.zip
             release-assets/dist/JW_Reader_v2.0_Linux_64bit_Mint_Ubuntu_Debian_Arch.tar.gz
             release-assets/dist/JW_Reader_v2.0_Linux_32bit_Older_PCs.tar.gz
