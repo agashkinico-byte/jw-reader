@@ -17,7 +17,117 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+try:
+    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+    _HAS_CRYPTOGRAPHY = True
+except ImportError:
+    Cipher = algorithms = modes = None  # type: ignore[assignment]
+    _HAS_CRYPTOGRAPHY = False
+
+# Pure-Python FIPS-197 AES-128-CBC decryptor fallback (used on 32/64-bit Linux Mint without compiled cryptography)
+_AES_SBOX = (
+    0x63,0x7c,0x77,0x7b,0xf2,0x6b,0x6f,0xc5,0x30,0x01,0x67,0x2b,0xfe,0xd7,0xab,0x76,
+    0xca,0x82,0xc9,0x7d,0xfa,0x59,0x47,0xf0,0xad,0xd4,0xa2,0xaf,0x9c,0xa4,0x72,0xc0,
+    0xb7,0xfd,0x93,0x26,0x36,0x3f,0xf7,0xcc,0x34,0xa5,0xe5,0xf1,0x71,0xd8,0x31,0x15,
+    0x04,0xc7,0x23,0xc3,0x18,0x96,0x05,0x9a,0x07,0x12,0x80,0xe2,0xeb,0x27,0xb2,0x75,
+    0x09,0x83,0x2c,0x1a,0x1b,0x6e,0x5a,0xa0,0x52,0x3b,0xd6,0xb3,0x29,0xe3,0x2f,0x84,
+    0x53,0xd1,0x00,0xed,0x20,0xfc,0xb1,0x5b,0x6a,0xcb,0xbe,0x39,0x4a,0x4c,0x58,0xcf,
+    0xd0,0xef,0xaa,0xfb,0x43,0x4d,0x33,0x85,0x45,0xf9,0x02,0x7f,0x50,0x3c,0x9f,0xa8,
+    0x51,0xa3,0x40,0x8f,0x92,0x9d,0x38,0xf5,0xbc,0xb6,0xda,0x21,0x10,0xff,0xf3,0xd2,
+    0xcd,0x0c,0x13,0xec,0x5f,0x97,0x44,0x17,0xc4,0xa7,0x7e,0x3d,0x64,0x5d,0x19,0x73,
+    0x60,0x81,0x4f,0xdc,0x22,0x2a,0x90,0x88,0x46,0xee,0xb8,0x14,0xde,0x5e,0x0b,0xdb,
+    0xe0,0x32,0x3a,0x0a,0x49,0x06,0x24,0x5c,0xc2,0xd3,0xac,0x62,0x91,0x95,0xe4,0x79,
+    0xe7,0xc8,0x37,0x6d,0x8d,0xd5,0x4e,0xa9,0x6c,0x56,0xf4,0xea,0x65,0x7a,0xae,0x08,
+    0xba,0x78,0x25,0x2e,0x1c,0xa6,0xb4,0xc6,0xe8,0xdd,0x74,0x1f,0x4b,0xbd,0x8b,0x8a,
+    0x70,0x3e,0xb5,0x66,0x48,0x03,0xf6,0x0e,0x61,0x35,0x57,0xb9,0x86,0xc1,0x1d,0x9e,
+    0xe1,0xf8,0x98,0x11,0x69,0xd9,0x8e,0x94,0x9b,0x1e,0x87,0xe9,0xce,0x55,0x28,0xdf,
+    0x8c,0xa1,0x89,0x0d,0xbf,0xe6,0x42,0x68,0x41,0x99,0x2d,0x0f,0xb0,0x54,0xbb,0x16,
+)
+_AES_INV_SBOX = tuple(_AES_SBOX.index(i) for i in range(256))
+_AES_RCON = (0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1B, 0x36)
+
+
+def _gmul(a: int, b: int) -> int:
+    p = 0
+    for _ in range(8):
+        if b & 1:
+            p ^= a
+        hi = a & 0x80
+        a = (a << 1) & 0xFF
+        if hi:
+            a ^= 0x1B
+        b >>= 1
+    return p
+
+
+_GMUL9 = tuple(_gmul(i, 9) for i in range(256))
+_GMUL11 = tuple(_gmul(i, 11) for i in range(256))
+_GMUL13 = tuple(_gmul(i, 13) for i in range(256))
+_GMUL14 = tuple(_gmul(i, 14) for i in range(256))
+
+
+def _aes128_expand_key(key: bytes) -> list[bytes]:
+    w = list(key)
+    for r in range(10):
+        t0, t1, t2, t3 = _AES_SBOX[w[-3]] ^ _AES_RCON[r], _AES_SBOX[w[-2]], _AES_SBOX[w[-1]], _AES_SBOX[w[-4]]
+        for i, tb in enumerate((t0, t1, t2, t3)):
+            w.append(w[-16] ^ tb)
+        for _ in range(12):
+            w.append(w[-16] ^ w[-4])
+    return [bytes(w[i : i + 16]) for i in range(0, 176, 16)]
+
+
+def _aes128_decrypt_block(block: bytes, rkeys: list[bytes]) -> bytes:
+    inv = _AES_INV_SBOX
+    s = [block[i] ^ rkeys[10][i] for i in range(16)]
+    for rnd in range(9, 0, -1):
+        # InvShiftRows + InvSubBytes
+        s = [
+            inv[s[0]],  inv[s[13]], inv[s[10]], inv[s[7]],
+            inv[s[4]],  inv[s[1]],  inv[s[14]], inv[s[11]],
+            inv[s[8]],  inv[s[5]],  inv[s[2]],  inv[s[15]],
+            inv[s[12]], inv[s[9]],  inv[s[6]],  inv[s[3]],
+        ]
+        rk = rkeys[rnd]
+        s = [s[i] ^ rk[i] for i in range(16)]
+        # InvMixColumns
+        ns = [0] * 16
+        for c in range(0, 16, 4):
+            a0, a1, a2, a3 = s[c], s[c + 1], s[c + 2], s[c + 3]
+            ns[c]     = _GMUL14[a0] ^ _GMUL11[a1] ^ _GMUL13[a2] ^ _GMUL9[a3]
+            ns[c + 1] = _GMUL9[a0]  ^ _GMUL14[a1] ^ _GMUL11[a2] ^ _GMUL13[a3]
+            ns[c + 2] = _GMUL13[a0] ^ _GMUL9[a1]  ^ _GMUL14[a2] ^ _GMUL11[a3]
+            ns[c + 3] = _GMUL11[a0] ^ _GMUL13[a1] ^ _GMUL9[a2]  ^ _GMUL14[a3]
+        s = ns
+    # Final round
+    rk0 = rkeys[0]
+    return bytes((
+        inv[s[0]] ^ rk0[0],   inv[s[13]] ^ rk0[1],  inv[s[10]] ^ rk0[2],  inv[s[7]] ^ rk0[3],
+        inv[s[4]] ^ rk0[4],   inv[s[1]] ^ rk0[5],   inv[s[14]] ^ rk0[6],  inv[s[11]] ^ rk0[7],
+        inv[s[8]] ^ rk0[8],   inv[s[5]] ^ rk0[9],   inv[s[2]] ^ rk0[10],  inv[s[15]] ^ rk0[11],
+        inv[s[12]] ^ rk0[12], inv[s[9]] ^ rk0[13],  inv[s[6]] ^ rk0[14],  inv[s[3]] ^ rk0[15],
+    ))
+
+
+def _aes128_cbc_decrypt_pure(key: bytes, iv: bytes, data: bytes) -> bytes:
+    rkeys = _aes128_expand_key(key)
+    out = bytearray(len(data))
+    prev = iv
+    for off in range(0, len(data), 16):
+        blk = data[off : off + 16]
+        dec = _aes128_decrypt_block(blk, rkeys)
+        for i in range(16):
+            out[off + i] = dec[i] ^ prev[i]
+        prev = blk
+    return bytes(out)
+
+
+def _aes128_cbc_decrypt(key: bytes, iv: bytes, data: bytes) -> bytes:
+    if _HAS_CRYPTOGRAPHY and Cipher is not None:
+        cipher = Cipher(algorithms.AES(key), modes.CBC(iv))
+        decryptor = cipher.decryptor()
+        return decryptor.update(data) + decryptor.finalize()
+    return _aes128_cbc_decrypt_pure(key, iv, data)
 
 _JWPUB_XOR_KEY = bytes.fromhex(
     "11cbb5587e32846d4c26790c633da289f66fe5842a3a585ce1bc3a294af5ada7"
@@ -223,9 +333,7 @@ class JwpubParser:
             for lang_idx, sym, yr, issue_tag in candidates:
                 try:
                     key, iv = cls.derive_publication_key_iv(lang_idx, sym, yr, issue_tag)
-                    cipher = Cipher(algorithms.AES(key), modes.CBC(iv))
-                    decryptor = cipher.decryptor()
-                    padded = decryptor.update(blob) + decryptor.finalize()
+                    padded = _aes128_cbc_decrypt(key, iv, blob)
                     pad_len = padded[-1]
                     if 1 <= pad_len <= 16 and padded.endswith(bytes([pad_len]) * pad_len):
                         decrypted = padded[:-pad_len]

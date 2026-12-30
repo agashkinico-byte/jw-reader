@@ -3342,6 +3342,16 @@
 
   // ==================== Boot ====================
   (async () => {
+    try {
+      const hRes = await fetch("/api/health");
+      if (hRes.ok) {
+        const h = await hRes.json();
+        if (h.lite_mode) {
+          document.documentElement.setAttribute("data-lite", "true");
+          state.catalog.limit = 24;
+        }
+      }
+    } catch (_) {}
     await loadSettings();
     await loadLanguages();
     await loadPublications();

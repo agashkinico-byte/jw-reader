@@ -2919,3 +2919,13 @@ mark.hl-purple { background: rgba(208, 191, 255, 0.44); }
   color: #bcd3f8;
   border-color: rgba(139, 174, 232, 0.35);
 }
+
+/* Lite Mode for older PCs (--lite): disable expensive animations, blurs, and shadows */
+[data-lite="true"] *,
+[data-lite="true"] *::before,
+[data-lite="true"] *::after {
+  animation: none !important;
+  transition: none !important;
+  backdrop-filter: none !important;
+  box-shadow: none !important;
+}

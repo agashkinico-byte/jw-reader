@@ -11,5 +11,7 @@ build/
 *.spec
 *.jwpub
 *.dmg
+*.run
+vendor/
 JW_Reader_Portable_Windows.zip
 .DS_Store

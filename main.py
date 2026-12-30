@@ -25,10 +25,14 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
 from urllib.parse import unquote
 
-# Ensure application root is on sys.path (critical for Python Embeddable ._pth environments)
-_APP_ROOT = str(Path(__file__).resolve().parent)
-if _APP_ROOT not in sys.path:
-    sys.path.insert(0, _APP_ROOT)
+# Ensure application root and bundled pure-Python `vendor/` are on sys.path
+# (allows running directly with system python3 on Linux Mint without pip/venv or internet)
+_APP_ROOT_PATH = Path(__file__).resolve().parent
+_VENDOR_PATH = _APP_ROOT_PATH / "vendor"
+if _VENDOR_PATH.is_dir() and str(_VENDOR_PATH) not in sys.path:
+    sys.path.insert(0, str(_VENDOR_PATH))
+if str(_APP_ROOT_PATH) not in sys.path:
+    sys.path.insert(0, str(_APP_ROOT_PATH))
 
 import uvicorn
 from fastapi import FastAPI, HTTPException, Query, Request
@@ -92,6 +96,7 @@ def _configure_logging() -> logging.Logger:
 
 logger = _configure_logging()
 _shutdown_event = threading.Event()
+LITE_MODE: bool = "--lite" in sys.argv
 
 BASE_DIR = APP_BASE_DIR
 LIBRARY_DIR = DATA_DIR
@@ -182,6 +187,7 @@ def health() -> dict[str, Any]:
     return {
         "status": "ok",
         "frozen": IS_FROZEN,
+        "lite_mode": LITE_MODE,
         "data_dir": str(LIBRARY_DIR),
         "ui_dir": str(UI_DIR),
         "publications_count": len(db.list_publications()),
@@ -466,7 +472,8 @@ def list_highlights(
 def create_highlight(req: HighlightCreateRequest) -> dict[str, Any]:
     if not req.selected_text.strip():
         raise HTTPException(status_code=400, detail="Selected text cannot be empty")
-    return db.add_highlight(req.model_dump())
+    payload = req.model_dump() if hasattr(req, "model_dump") else req.dict()
+    return db.add_highlight(payload)
 
 
 @app.patch("/api/highlights/{highlight_id}")
@@ -977,13 +984,22 @@ def _launch_native_webview(url: str) -> None:
 
 
 def main() -> None:
+    global LITE_MODE
     parser = argparse.ArgumentParser(description="JW Reader Desktop App")
     parser.add_argument("--web", action="store_true", help="Run FastAPI server only without GUI window")
     parser.add_argument("--browser", action="store_true", help="Open directly in system browser app-mode")
+    parser.add_argument("--lite", action="store_true", help="Enable lightweight Lite Mode for older PCs")
     parser.add_argument("--port", type=int, default=0, help="Local port (default: auto-select free port)")
     args = parser.parse_args()
+    LITE_MODE = bool(args.lite)
 
-    logger.info("Starting JW Reader (frozen=%s, data_dir=%s, ui_dir=%s)", IS_FROZEN, LIBRARY_DIR, UI_DIR)
+    logger.info(
+        "Starting JW Reader (frozen=%s, lite=%s, data_dir=%s, ui_dir=%s)",
+        IS_FROZEN,
+        LITE_MODE,
+        LIBRARY_DIR,
+        UI_DIR,
+    )
     auto_import_workspace_jwpubs()
 
     port = _find_free_port(args.port)

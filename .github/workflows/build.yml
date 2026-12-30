@@ -240,9 +240,36 @@ jobs:
           path: dist/JW_Reader-Linux-x86_64.tar.gz
           if-no-files-found: error
 
+  build-linux-mint-installer:
+    name: Build Linux Mint One-Click Installer (.run, 32/64-bit)
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.10
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Build self-extracting JW_Reader_Linux_Mint_Installer.run
+        shell: bash
+        run: |
+          sed -i 's/\r$//' build_linux_mint_installer.sh || true
+          chmod +x build_linux_mint_installer.sh
+          ./build_linux_mint_installer.sh
+
+      - name: Upload Linux Mint Installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: JW_Reader_Linux_Mint_Installer
+          path: dist/JW_Reader_Linux_Mint_Installer.run
+          if-no-files-found: error
+
   publish-release:
     name: Publish GitHub Release
-    needs: [build-windows-exe, build-portable-windows, build-macos-sierra, build-macos-universal, build-linux]
+    needs: [build-windows-exe, build-portable-windows, build-macos-sierra, build-macos-universal, build-linux, build-linux-mint-installer]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
@@ -275,11 +302,13 @@ jobs:
             - **Windows 11 (со строгим Smart App Control):** `JW_Reader_Portable_Windows.zip` — портативный архив на подписанном Python, распакуйте и запустите `JW_Reader.bat`.
             - **macOS Intel (Sierra 10.12 – Sonoma 14):** `JW_Reader_macOS_Sierra.dmg` — откройте образ и перетащите `JW_Reader.app` в папку **Applications**.
             - **macOS Apple Silicon (M1 / M2 / M3 / M4):** `JW_Reader_macOS_Universal.dmg` — откройте образ и перетащите `JW_Reader.app` в папку **Applications**.
-            - **Linux (Mint / Ubuntu / Debian / Arch / Fedora):** `JW_Reader-x86_64.AppImage` — разрешите выполнение в Свойствах (или `chmod +x JW_Reader-x86_64.AppImage`) и запустите двойным кликом. Также доступен архив `JW_Reader-Linux-x86_64.tar.gz` со скриптом `install_shortcut.sh` для добавления ярлыка в меню «Пуск».
+            - **Linux Mint (любые ПК, включая старые 32-bit и 64-bit):** `JW_Reader_Linux_Mint_Installer.run` — разрешите выполнение в Свойствах и откройте двойным кликом: программа сама установится, создаст доверенный ярлык на Рабочем столе и запустится в быстром режиме Lite Mode (без `pip`, `venv` и интернета).
+            - **Linux (x86_64 AppImage / tar.gz):** `JW_Reader-x86_64.AppImage` или `JW_Reader-Linux-x86_64.tar.gz` (со скриптом `install_shortcut.sh`).
           files: |
             release-assets/JW_Reader.exe
             release-assets/JW_Reader_Portable_Windows.zip
             release-assets/JW_Reader_macOS_Sierra.dmg
             release-assets/JW_Reader_macOS_Universal.dmg
+            release-assets/JW_Reader_Linux_Mint_Installer.run
             release-assets/JW_Reader-x86_64.AppImage
             release-assets/JW_Reader-Linux-x86_64.tar.gz
