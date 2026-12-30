@@ -48,6 +48,14 @@ def _resolve_data_dir() -> Path:
         mac_app_support.mkdir(parents=True, exist_ok=True)
         return mac_app_support
 
+    # Inside a Linux AppImage, prefer `library/` next to the .AppImage file itself (portable),
+    # falling back to ~/.local/share/JW_Reader/library if its folder is read-only.
+    appimage_env = os.environ.get("APPIMAGE")
+    if appimage_env and sys.platform.startswith("linux"):
+        appimage_lib = Path(appimage_env).resolve().parent / "library"
+        if _is_writable_dir(appimage_lib):
+            return appimage_lib
+
     portable_dir = APP_BASE_DIR / "library"
     if _is_writable_dir(portable_dir):
         return portable_dir

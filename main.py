@@ -12,6 +12,7 @@ import logging
 import os
 import platform
 import shutil
+import signal
 import socket
 import sqlite3
 import subprocess
@@ -90,6 +91,7 @@ def _configure_logging() -> logging.Logger:
 
 
 logger = _configure_logging()
+_shutdown_event = threading.Event()
 
 BASE_DIR = APP_BASE_DIR
 LIBRARY_DIR = DATA_DIR
@@ -184,6 +186,15 @@ def health() -> dict[str, Any]:
         "ui_dir": str(UI_DIR),
         "publications_count": len(db.list_publications()),
     }
+
+
+@app.post("/api/shutdown")
+def shutdown_app() -> dict[str, str]:
+    """Gracefully stop the background JW Reader server (used by the UI Exit button on Linux/macOS)."""
+    logger.info("Shutdown requested via /api/shutdown")
+    _shutdown_event.set()
+    threading.Timer(0.35, lambda: os._exit(0)).start()
+    return {"status": "shutting_down"}
 
 
 # ==================== Settings & Languages ====================
@@ -776,14 +787,81 @@ def _keep_server_alive_notice(url: str, browser_label: str) -> None:
     if sys.stdout is not None:
         print(
             f"\nJW Reader is running in {browser_label} at {url}\n"
-            "Keep this window open while using JW Reader. Press Ctrl+C to stop.\n",
+            "Use the Quit button in the top bar (or press Ctrl+C) to stop the server.\n",
             flush=True,
         )
     try:
-        while True:
-            time.sleep(1.0)
+        while not _shutdown_event.is_set():
+            _shutdown_event.wait(0.5)
     except KeyboardInterrupt:
         pass
+
+
+def _launch_linux_gui(url: str) -> None:
+    """
+    Reliable browser-first GUI launcher for all Linux distributions (Mint, Ubuntu, Debian, Arch, Fedora).
+    Avoids fragile GTK / WebKit2GTK / Qt native library dependencies inside PyInstaller binaries.
+    """
+    # 1) Prefer Chromium-based browsers in clean standalone --app window mode
+    for name in (
+        "google-chrome",
+        "google-chrome-stable",
+        "chromium",
+        "chromium-browser",
+        "brave-browser",
+        "microsoft-edge",
+        "microsoft-edge-stable",
+    ):
+        browser = shutil.which(name)
+        if not browser:
+            continue
+        logger.info("Linux: launching %s in --app mode (%s)", browser, url)
+        profile_dir = DATA_DIR / "cache" / "browser_app_profile"
+        profile_dir.mkdir(parents=True, exist_ok=True)
+        cmd = [
+            browser,
+            f"--app={url}",
+            "--window-size=1200,800",
+            f"--user-data-dir={profile_dir}",
+            "--no-first-run",
+            "--no-default-browser-check",
+        ]
+        try:
+            proc = subprocess.Popen(cmd)
+            while proc.poll() is None and not _shutdown_event.is_set():
+                time.sleep(0.3)
+            if proc.poll() is None:
+                proc.terminate()
+            return
+        except Exception:
+            logger.exception("Linux --app launch failed for %s", browser)
+
+    # 2) Firefox / Firefox ESR in a dedicated new window
+    for ff_name in ("firefox", "firefox-esr"):
+        ff = shutil.which(ff_name)
+        if ff:
+            logger.info("Linux: launching %s --new-window %s", ff, url)
+            try:
+                subprocess.Popen([ff, "--new-window", url])
+                _keep_server_alive_notice(url, ff_name)
+                return
+            except Exception:
+                logger.exception("Linux firefox launch failed for %s", ff)
+
+    # 3) Standard desktop opener (xdg-open) or Python webbrowser fallback
+    xdg = shutil.which("xdg-open")
+    if xdg:
+        logger.info("Linux: opening %s via xdg-open", url)
+        try:
+            subprocess.Popen([xdg, url])
+            _keep_server_alive_notice(url, "system browser (xdg-open)")
+            return
+        except Exception:
+            logger.exception("Linux xdg-open failed")
+
+    logger.info("Linux: falling back to webbrowser.open(%s)", url)
+    webbrowser.open(url)
+    _keep_server_alive_notice(url, "default browser")
 
 
 def _launch_macos_gui(url: str) -> None:
@@ -924,12 +1002,28 @@ def main() -> None:
         logger.error("Local FastAPI server failed to bind on %s within 10s", url)
         return
 
+    def _handle_signal(_signum: int, _frame: Any) -> None:
+        logger.info("Received termination signal; shutting down JW Reader")
+        _shutdown_event.set()
+
+    for sig_name in ("SIGINT", "SIGTERM"):
+        sig = getattr(signal, sig_name, None)
+        if sig is not None:
+            try:
+                signal.signal(sig, _handle_signal)
+            except Exception:
+                pass
+
     if args.browser:
         _launch_browser_fallback(url)
         return
 
     if sys.platform == "darwin":
         _launch_macos_gui(url)
+        return
+
+    if sys.platform.startswith("linux"):
+        _launch_linux_gui(url)
         return
 
     try:

@@ -17,7 +17,7 @@
 | **Windows 11** *(со строгим Smart App Control)* | [`JW_Reader_Portable_Windows.zip`](https://github.com/agashkinico-byte/jw-reader/releases/latest) | Распакуйте архив в любую папку.<br>Запустите **`JW_Reader.bat`** двойным кликом. |
 | **macOS Intel** *(Sierra 10.12 – Sonoma 14)* | [`JW_Reader_macOS_Sierra.dmg`](https://github.com/agashkinico-byte/jw-reader/releases/latest) | Откройте `.dmg` и перетащите **`JW_Reader.app`** в **Applications**.<br>При первом запуске: правый клик по `JW_Reader.app` → **Открыть** *(на Sierra рекомендуется Firefox 115 ESR или Chromium Legacy)*. |
 | **macOS Apple Silicon** *(M1 / M2 / M3 / M4)* | [`JW_Reader_macOS_Universal.dmg`](https://github.com/agashkinico-byte/jw-reader/releases/latest) | Откройте `.dmg` и перетащите **`JW_Reader.app`** в **Applications**.<br>При первом запуске: правый клик по `JW_Reader.app` → **Открыть**. |
-| **Linux (x86_64)** | [`JW_Reader-Linux`](https://github.com/agashkinico-byte/jw-reader/releases/latest) | Выполните `chmod +x JW_Reader-Linux`.<br>Запустите `./JW_Reader-Linux`. |
+| **Linux (Mint / Ubuntu / Debian / Arch / Fedora)** | [`JW_Reader-x86_64.AppImage`](https://github.com/agashkinico-byte/jw-reader/releases/latest) | Правый клик → **Свойства → Права → «Разрешить выполнение файла как программы»** *(или `chmod +x JW_Reader-x86_64.AppImage`)*.<br>Запустите двойным кликом *(для ярлыка в меню «Пуск» доступен архив `JW_Reader-Linux-x86_64.tar.gz` со скриптом `install_shortcut.sh`)*. |
 
 ---
 

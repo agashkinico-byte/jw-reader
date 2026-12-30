@@ -224,6 +224,10 @@ window.JW_I18N = {
     cat_Workbooks: "Workbooks",
     cat_Reference: "Reference",
     cat_Guidelines: "Guidelines",
+    btn_quit_app: "Quit JW Reader (Stop Server)",
+    confirm_quit_app: "Close JW Reader and stop the local background server?",
+    app_stopped_title: "JW Reader Stopped",
+    app_stopped_desc: "The local server has been shut down safely. You may now close this browser window.",
   },
   ru: {
     nav_home: "Главная",
@@ -450,6 +454,10 @@ window.JW_I18N = {
     cat_Workbooks: "Рабочие тетради",
     cat_Reference: "Справочники",
     cat_Guidelines: "Указания",
+    btn_quit_app: "Выйти из JW Reader (Остановить сервер)",
+    confirm_quit_app: "Закрыть JW Reader и остановить фоновый сервер?",
+    app_stopped_title: "JW Reader остановлен",
+    app_stopped_desc: "Локальный сервер корректно завершил работу. Теперь вы можете закрыть это окно браузера.",
   },
   es: {
     nav_home: "Inicio",

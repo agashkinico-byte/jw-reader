@@ -154,18 +154,21 @@ def build_release(use_cli_args: bool = False, clean: bool = True) -> Path:
             f"{UI_DIR}{sep}ui",
             "--collect-data",
             "certifi",
-            "--collect-all",
-            "webview",
             "--collect-submodules",
             "uvicorn",
         ]
+        if is_windows:
+            cmd += ["--collect-all", "webview", "--collect-all", "clr_loader", "--collect-all", "pythonnet"]
+        else:
+            # On Linux, exclude GTK/Qt/tkinter/webview so the binary stays lean and never conflicts with host .so libs
+            for exc_mod in ("gi", "PyQt5", "PyQt6", "PySide6", "tkinter", "webview"):
+                cmd += ["--exclude-module", exc_mod]
         if icon_path.is_file():
             cmd += ["--icon", str(icon_path)]
-        for imp in (
+        hidden = [
             "fastapi",
             "starlette",
             "uvicorn",
-            "webview",
             "sqlite3",
             "certifi",
             "httpx",
@@ -176,10 +179,11 @@ def build_release(use_cli_args: bool = False, clean: bool = True) -> Path:
             "anyio",
             "h11",
             "pydantic",
-        ):
-            cmd += ["--hidden-import", imp]
+        ]
         if is_windows:
-            cmd += ["--collect-all", "clr_loader", "--collect-all", "pythonnet"]
+            hidden.append("webview")
+        for imp in hidden:
+            cmd += ["--hidden-import", imp]
         cmd.append(str(ROOT_DIR / "main.py"))
 
     print("[build] Running:", " ".join(cmd))

@@ -122,52 +122,122 @@ jobs:
           if-no-files-found: error
 
   build-linux:
-    name: Build Linux Standalone
-    runs-on: ubuntu-latest
+    name: Build Linux AppImage & tar.gz (Ubuntu 22.04 / glibc 2.35)
+    runs-on: ubuntu-22.04
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Python 3.12
+      - name: Set up Python 3.10
         uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.10"
           cache: "pip"
 
-      - name: Install Linux GUI system dependencies (GTK3 + WebKit2GTK)
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            libgtk-3-dev \
-            libwebkit2gtk-4.1-dev \
-            libgirepository1.0-dev \
-            gobject-introspection \
-            libcairo2-dev \
-            pkg-config \
-            fonts-dejavu-core
-
-      - name: Install Python dependencies & PyInstaller
+      - name: Install core Python dependencies & PyInstaller (no GTK / Qt / WebKit)
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt pyinstaller pillow
-          pip install pywebview[gtk] || true
+          grep -vi '^pywebview' requirements.txt > requirements_linux.txt
+          pip install -r requirements_linux.txt pyinstaller pillow
 
-      - name: Build standalone Linux binary
+      - name: Build lean Linux binary (excluding GTK/Qt/tkinter/webview)
         run: python build.py
 
-      - name: Prepare JW_Reader-Linux artifact
+      - name: Package JW_Reader-x86_64.AppImage & JW_Reader-Linux-x86_64.tar.gz
         shell: bash
         run: |
-          cp dist/JW_Reader dist/JW_Reader-Linux
-          chmod +x dist/JW_Reader-Linux
-          ls -lh dist/JW_Reader-Linux
+          set -euo pipefail
+          chmod +x dist/JW_Reader
 
-      - name: Upload Linux binary artifact
+          # 1. Create AppDir structure for AppImage
+          APPDIR="build/JW_Reader.AppDir"
+          rm -rf "$APPDIR"
+          mkdir -p "$APPDIR/usr/bin"
+          cp dist/JW_Reader "$APPDIR/usr/bin/JW_Reader"
+          cp ui/icon.png "$APPDIR/jw-reader.png"
+          ln -sf jw-reader.png "$APPDIR/.DirIcon"
+
+          cat > "$APPDIR/jw-reader.desktop" << 'EOF'
+          [Desktop Entry]
+          Type=Application
+          Name=JW Reader
+          Comment=Lightweight cross-platform JW Library reader
+          Exec=JW_Reader
+          Icon=jw-reader
+          Categories=Education;Office;Utility;
+          Terminal=false
+          EOF
+
+          cat > "$APPDIR/AppRun" << 'EOF'
+          #!/usr/bin/env bash
+          HERE="$(dirname "$(readlink -f "${0}")")"
+          exec "$HERE/usr/bin/JW_Reader" "$@"
+          EOF
+          chmod +x "$APPDIR/AppRun"
+
+          curl -fSL -o build/appimagetool-x86_64.AppImage \
+            "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
+          chmod +x build/appimagetool-x86_64.AppImage
+
+          ARCH=x86_64 ./build/appimagetool-x86_64.AppImage --appimage-extract-and-run \
+            "$APPDIR" dist/JW_Reader-x86_64.AppImage
+          chmod +x dist/JW_Reader-x86_64.AppImage
+
+          # 2. Create portable tar.gz bundle with 1-click Start Menu shortcut installer
+          TAR_STAGE="build/JW_Reader_Linux"
+          rm -rf "$TAR_STAGE"
+          mkdir -p "$TAR_STAGE"
+          cp dist/JW_Reader "$TAR_STAGE/JW_Reader"
+          cp ui/icon.png "$TAR_STAGE/jw-reader.png"
+          chmod +x "$TAR_STAGE/JW_Reader"
+
+          cat > "$TAR_STAGE/install_shortcut.sh" << 'EOF'
+          #!/usr/bin/env bash
+          set -e
+          APP_DIR="$(cd "$(dirname "$0")" && pwd)"
+          chmod +x "$APP_DIR/JW_Reader"
+
+          ICON_DIR="$HOME/.local/share/icons/hicolor/256x256/apps"
+          DESKTOP_DIR="$HOME/.local/share/applications"
+          mkdir -p "$ICON_DIR" "$DESKTOP_DIR"
+
+          cp "$APP_DIR/jw-reader.png" "$ICON_DIR/jw-reader.png"
+
+          cat > "$DESKTOP_DIR/jw-reader.desktop" << DESK
+          [Desktop Entry]
+          Type=Application
+          Name=JW Reader
+          Comment=Lightweight cross-platform JW Library reader
+          Exec="$APP_DIR/JW_Reader"
+          Path=$APP_DIR
+          Icon=$ICON_DIR/jw-reader.png
+          Categories=Education;Office;Utility;
+          Terminal=false
+          DESK
+          chmod +x "$DESKTOP_DIR/jw-reader.desktop"
+          if command -v update-desktop-database >/dev/null 2>&1; then
+            update-desktop-database "$DESKTOP_DIR" || true
+          fi
+          echo "[OK] JW Reader shortcut added to your Applications / Start Menu!"
+          EOF
+          chmod +x "$TAR_STAGE/install_shortcut.sh"
+
+          tar -czf dist/JW_Reader-Linux-x86_64.tar.gz -C build JW_Reader_Linux
+          ls -lh dist/JW_Reader-x86_64.AppImage dist/JW_Reader-Linux-x86_64.tar.gz
+
+      - name: Upload Linux AppImage artifact
         uses: actions/upload-artifact@v4
         with:
-          name: JW_Reader-Linux
-          path: dist/JW_Reader-Linux
+          name: JW_Reader-Linux-AppImage
+          path: dist/JW_Reader-x86_64.AppImage
+          if-no-files-found: error
+
+      - name: Upload Linux tar.gz artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: JW_Reader-Linux-TarGz
+          path: dist/JW_Reader-Linux-x86_64.tar.gz
           if-no-files-found: error
 
   publish-release:
@@ -205,10 +275,11 @@ jobs:
             - **Windows 11 (со строгим Smart App Control):** `JW_Reader_Portable_Windows.zip` — портативный архив на подписанном Python, распакуйте и запустите `JW_Reader.bat`.
             - **macOS Intel (Sierra 10.12 – Sonoma 14):** `JW_Reader_macOS_Sierra.dmg` — откройте образ и перетащите `JW_Reader.app` в папку **Applications**.
             - **macOS Apple Silicon (M1 / M2 / M3 / M4):** `JW_Reader_macOS_Universal.dmg` — откройте образ и перетащите `JW_Reader.app` в папку **Applications**.
-            - **Linux (x86_64):** `JW_Reader-Linux` — выполните `chmod +x JW_Reader-Linux && ./JW_Reader-Linux`.
+            - **Linux (Mint / Ubuntu / Debian / Arch / Fedora):** `JW_Reader-x86_64.AppImage` — разрешите выполнение в Свойствах (или `chmod +x JW_Reader-x86_64.AppImage`) и запустите двойным кликом. Также доступен архив `JW_Reader-Linux-x86_64.tar.gz` со скриптом `install_shortcut.sh` для добавления ярлыка в меню «Пуск».
           files: |
             release-assets/JW_Reader.exe
             release-assets/JW_Reader_Portable_Windows.zip
             release-assets/JW_Reader_macOS_Sierra.dmg
             release-assets/JW_Reader_macOS_Universal.dmg
-            release-assets/JW_Reader-Linux
+            release-assets/JW_Reader-x86_64.AppImage
+            release-assets/JW_Reader-Linux-x86_64.tar.gz

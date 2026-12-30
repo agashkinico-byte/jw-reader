@@ -111,6 +111,8 @@
     if (studySearchEl) studySearchEl.placeholder = t("study_search_placeholder");
     const dlCurBtn = document.getElementById("btn-dl-lang-current");
     if (dlCurBtn) dlCurBtn.textContent = tf("dl_filter_current", { badge: getLangBadge(state.pubLang) });
+    const quitBtn = document.getElementById("btn-quit-app");
+    if (quitBtn) quitBtn.title = t("btn_quit_app");
     state.mediaNav.video[0].name = t("media_video_root");
     state.mediaNav.audio[0].name = t("media_audio_root");
   }
@@ -3258,6 +3260,27 @@
     applyTheme(next);
     await saveSettings({ theme: next });
   });
+
+  const quitAppBtn = document.getElementById("btn-quit-app");
+  if (quitAppBtn) {
+    quitAppBtn.addEventListener("click", async () => {
+      if (!confirm(t("confirm_quit_app"))) return;
+      try {
+        await fetch("/api/shutdown", { method: "POST" });
+      } catch (_) {}
+      document.body.innerHTML = `
+        <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;text-align:center;padding:24px;font-family:system-ui,sans-serif;background:var(--bg-app);color:var(--text-primary);">
+          <div style="font-size:48px;margin-bottom:14px;">⏻</div>
+          <h2 style="margin:0 0 8px;">${escapeHtml(t("app_stopped_title"))}</h2>
+          <p style="margin:0;color:var(--text-secondary);max-width:420px;">${escapeHtml(t("app_stopped_desc"))}</p>
+        </div>`;
+      setTimeout(() => {
+        try {
+          window.close();
+        } catch (_) {}
+      }, 250);
+    });
+  }
 
   const modal = document.getElementById("settings-modal");
   document.getElementById("btn-settings").addEventListener("click", () => modal.classList.remove("hidden"));
