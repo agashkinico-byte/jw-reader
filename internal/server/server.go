@@ -1,8 +1,9 @@
-// Package server implements the JW Reader HTTP API and serves the embedded `/ui` frontend
-// plus local `/library-files/` static assets using Go 1.22+ standard `net/http`.
+// Package server implements the full JW Reader HTTP API in pure Go (`CGO_ENABLED=0`)
+// and serves the embedded `/ui` frontend plus local `/library-files/` static assets.
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -11,7 +12,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -21,18 +21,20 @@ import (
 	"jw-reader/internal/downloader"
 	"jw-reader/internal/jwpub"
 	"jw-reader/internal/paths"
+	"jw-reader/internal/service"
 )
 
-var bibleHrefRe = regexp.MustCompile(`(?i)^(?:jwpub://)?b/([^/]+)/(\d+):(\d+)(?::(\d+))?(?:-(\d+):(\d+)(?::(\d+))?)?`)
-
-// Server binds the SQLite store, portable paths, embedded UI, and shutdown hook.
+// Server binds the SQLite store, Service orchestration layer, portable paths,
+// embedded UI, projector hub, and graceful shutdown hook.
 type Server struct {
-	Store    *db.Store
-	Paths    paths.AppPaths
-	LiteMode bool
-	OnQuit   func()
-	uiFS     fs.FS
-	mux      *http.ServeMux
+	Store     *db.Store
+	Service   *service.Service
+	Projector *ProjectorHub
+	Paths     paths.AppPaths
+	LiteMode  bool
+	OnQuit    func()
+	uiFS      fs.FS
+	mux       *http.ServeMux
 }
 
 // New constructs and wires all HTTP routes matching the `/ui/app.js` contract.
@@ -41,13 +43,20 @@ func New(store *db.Store, appPaths paths.AppPaths, liteMode bool, onQuit func())
 	if err != nil {
 		return nil, fmt.Errorf("failed to open embedded ui fs: %w", err)
 	}
+	svc := service.New(store, appPaths)
+	hub := NewProjectorHub()
+	yt := svc.GetYeartext(context.Background(), "", 0)
+	hub.SetYeartext(yt.Text, yt.Citation, yt.FontSize)
+
 	s := &Server{
-		Store:    store,
-		Paths:    appPaths,
-		LiteMode: liteMode,
-		OnQuit:   onQuit,
-		uiFS:     subUI,
-		mux:      http.NewServeMux(),
+		Store:     store,
+		Service:   svc,
+		Projector: hub,
+		Paths:     appPaths,
+		LiteMode:  liteMode,
+		OnQuit:    onQuit,
+		uiFS:      subUI,
+		mux:       http.NewServeMux(),
 	}
 	s.registerRoutes()
 	return s, nil
@@ -61,11 +70,13 @@ func (s *Server) Handler() http.Handler {
 func (s *Server) registerRoutes() {
 	// Static UI (embedded) & portable library files
 	s.mux.HandleFunc("GET /{$}", s.handleIndex)
+	s.mux.HandleFunc("GET /projector", s.handleProjectorPage)
 	s.mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.FS(s.uiFS))))
 	s.mux.Handle("GET /library-files/", http.StripPrefix("/library-files/", http.FileServer(http.Dir(s.Paths.DataDir))))
 
-	// Health & lifecycle
+	// Health, downloads progress & lifecycle
 	s.mux.HandleFunc("GET /api/health", s.handleHealth)
+	s.mux.HandleFunc("GET /api/downloads/progress", s.handleDownloadsProgress)
 	s.mux.HandleFunc("POST /api/shutdown", s.handleShutdown)
 
 	// Languages & settings
@@ -82,29 +93,49 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/publications/{pub_id}/documents/{doc_id}", s.handleGetDocument)
 	s.mux.HandleFunc("GET /api/publications/{pub_id}/documents/{doc_id}/answers", s.handleGetAnswers)
 	s.mux.HandleFunc("PUT /api/publications/{pub_id}/documents/{doc_id}/answers", s.handleSaveAnswer)
-	s.mux.HandleFunc("GET /api/publications/{pub_id}/documents/{doc_id}/audio", s.handleEmptyAudio)
+	s.mux.HandleFunc("GET /api/publications/{pub_id}/documents/{doc_id}/audio", s.handleDocumentAudio)
+	s.mux.HandleFunc("GET /api/publications/{pub_id}/documents/{doc_id}/media", s.handleDocumentMedia)
 	s.mux.HandleFunc("GET /api/library/downloaded", s.handleDownloadedManager)
 
-	// Daily Text & Meetings
+	// Songs Picker (Sing Out Joyfully), Yeartext & Second-Display Projector
+	s.mux.HandleFunc("GET /api/songs", s.handleListSongs)
+	s.mux.HandleFunc("GET /api/songs/{song_num}", s.handleGetSong)
+	s.mux.HandleFunc("GET /api/yeartext", s.handleGetYeartext)
+	s.mux.HandleFunc("PUT /api/yeartext", s.handleSaveYeartext)
+	s.mux.HandleFunc("GET /api/projector/state", s.handleProjectorState)
+	s.mux.HandleFunc("POST /api/projector/command", s.handleProjectorCommand)
+	s.mux.HandleFunc("GET /api/projector/events", s.Projector.ServeSSE)
+
+	// Daily Text & Weekly Meetings
 	s.mux.HandleFunc("GET /api/daily-text", s.handleDailyText)
 	s.mux.HandleFunc("GET /api/meetings/current", s.handleCurrentMeetings)
 
-	// Bible Navigator & Reader
+	// Bible Navigator, Study Notes + 3-Block Research Guide & Audio
 	s.mux.HandleFunc("GET /api/bible/status", s.handleBibleStatus)
 	s.mux.HandleFunc("GET /api/bible/books", s.handleBibleStatus)
 	s.mux.HandleFunc("GET /api/bible/books/{book_num}/chapters/{chapter_num}", s.handleBibleChapter)
 	s.mux.HandleFunc("GET /api/bible/books/{book_num}/intro", s.handleBibleIntro)
-	s.mux.HandleFunc("GET /api/bible/books/{book_num}/chapters/{chapter_num}/audio", s.handleEmptyAudio)
+	s.mux.HandleFunc("GET /api/bible/books/{book_num}/chapters/{chapter_num}/audio", s.handleBibleChapterAudio)
+	s.mux.HandleFunc("GET /api/bible/books/{book_num}/chapters/{chapter_num}/verses/{verse_num}/study", s.handleBibleVerseStudy)
+	s.mux.HandleFunc("POST /api/bible/download-bundle", s.handleBibleDownloadBundle)
 
-	// Catalog & Thumbnails
+	// Online Catalog v4
 	s.mux.HandleFunc("GET /api/catalog", s.handleListCatalog)
 	s.mux.HandleFunc("GET /api/catalog/latest", s.handleLatestCatalog)
+	s.mux.HandleFunc("POST /api/catalog/sync", s.handleSyncCatalog)
+	s.mux.HandleFunc("POST /api/catalog/download", s.handleDownloadCatalogPub)
+
+	// Mediator Media (Videos, Audio, Offline Downloads, Thumbnails)
 	s.mux.HandleFunc("GET /api/media/thumb", s.handleThumbProxy)
 	s.mux.HandleFunc("GET /api/media/videos", s.handleLatestVideos)
 	s.mux.HandleFunc("GET /api/media/category/{category_key}", s.handleMediaCategory)
+	s.mux.HandleFunc("POST /api/media/videos/download", s.handleDownloadVideoMP4)
+	s.mux.HandleFunc("POST /api/media/audio/download", s.handleDownloadAudioMP3)
 	s.mux.HandleFunc("GET /api/media/downloaded", s.handleDownloadedMedia)
+	s.mux.HandleFunc("DELETE /api/media/downloaded/{media_type}/{guid}", s.handleDeleteDownloadedMedia)
+	s.mux.HandleFunc("GET /api/media/resolve", s.handleResolveArticleVideo)
 
-	// Link resolver (Bible links directly from local nwtsty)
+	// Universal jwpub:// Link Resolver
 	s.mux.HandleFunc("GET /api/links/resolve", s.handleResolveLink)
 
 	// Personal Study: Tags & Highlights
@@ -155,16 +186,48 @@ func queryOptInt(r *http.Request, name string) *int {
 	return &v
 }
 
-func (s *Server) makeDownloader() (*downloader.Client, error) {
-	return downloader.NewClient(s.Paths.DownloadsDir, s.Store.GetProxyURL(), 45*time.Second)
+func queryBool(r *http.Request, name string, fallback bool) bool {
+	raw := strings.ToLower(strings.TrimSpace(r.URL.Query().Get(name)))
+	switch raw {
+	case "":
+		return fallback
+	case "1", "true", "yes", "on":
+		return true
+	case "0", "false", "no", "off":
+		return false
+	default:
+		return fallback
+	}
 }
 
-func proxiedThumb(raw *string) *string {
-	if raw == nil || *raw == "" {
-		return nil
+func stringifyIssue(v any) string {
+	switch x := v.(type) {
+	case nil:
+		return ""
+	case string:
+		return strings.TrimSpace(x)
+	case float64:
+		if x == 0 {
+			return ""
+		}
+		return strconv.FormatInt(int64(x), 10)
+	case int:
+		if x == 0 {
+			return ""
+		}
+		return strconv.Itoa(x)
+	case int64:
+		if x == 0 {
+			return ""
+		}
+		return strconv.FormatInt(x, 10)
+	default:
+		s := strings.TrimSpace(fmt.Sprint(v))
+		if s == "0" || s == "<nil>" {
+			return ""
+		}
+		return s
 	}
-	v := "/api/media/thumb?url=" + url.QueryEscape(*raw)
-	return &v
 }
 
 // ==================== Core Endpoints ====================
@@ -173,6 +236,16 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	data, err := fs.ReadFile(s.uiFS, "index.html")
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "embedded index.html missing")
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = w.Write(data)
+}
+
+func (s *Server) handleProjectorPage(w http.ResponseWriter, r *http.Request) {
+	data, err := fs.ReadFile(s.uiFS, "projector.html")
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "embedded projector.html missing")
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -188,6 +261,12 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		"lite_mode":          s.LiteMode,
 		"data_dir":           s.Paths.DataDir,
 		"publications_count": len(pubs),
+	})
+}
+
+func (s *Server) handleDownloadsProgress(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"downloads": s.Service.Progress.Snapshot(),
 	})
 }
 
@@ -229,6 +308,10 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	for k, v := range payload {
 		_ = s.Store.SetSetting(k, fmt.Sprint(v))
 	}
+	s.Service.ClearCaches()
+	// Refresh projector yeartext in case active language changed
+	yt := s.Service.GetYeartext(r.Context(), "", 0)
+	s.Projector.SetYeartext(yt.Text, yt.Citation, yt.FontSize)
 	writeJSON(w, http.StatusOK, s.Store.GetSettings())
 }
 
@@ -271,7 +354,8 @@ func (s *Server) handleImportUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	dest := filepath.Join(s.Paths.DownloadsDir, safeName)
-	f, err := os.Create(dest)
+	part := dest + ".part"
+	f, err := os.Create(part)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -279,9 +363,17 @@ func (s *Server) handleImportUpload(w http.ResponseWriter, r *http.Request) {
 	n, err := io.Copy(f, r.Body)
 	_ = f.Close()
 	if err != nil || n == 0 {
-		_ = os.Remove(dest)
+		_ = os.Remove(part)
 		writeError(w, http.StatusBadRequest, "empty or unreadable upload")
 		return
+	}
+	if err := os.Rename(part, dest); err != nil {
+		_ = os.Remove(dest)
+		if err2 := os.Rename(part, dest); err2 != nil {
+			_ = os.Remove(part)
+			writeError(w, http.StatusInternalServerError, err2.Error())
+			return
+		}
 	}
 	pub, err := s.Store.ImportJwpub(dest)
 	if err != nil {
@@ -406,299 +498,148 @@ func (s *Server) handleSaveAnswer(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"saved": true, "field_id": req.FieldID})
 }
 
-func (s *Server) handleEmptyAudio(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"available": false, "track": nil})
+func (s *Server) handleDocumentAudio(w http.ResponseWriter, r *http.Request) {
+	pubID, err := pathInt(r, "pub_id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid pub_id")
+		return
+	}
+	docID, err := pathInt(r, "doc_id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid doc_id")
+		return
+	}
+	writeJSON(w, http.StatusOK, s.Service.GetDocumentAudio(r.Context(), pubID, docID))
 }
 
-func dirSizeBytes(root string) int64 {
-	var total int64
-	_ = filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
-		if err == nil && !d.IsDir() {
-			if fi, ferr := d.Info(); ferr == nil {
-				total += fi.Size()
-			}
-		}
-		return nil
+func (s *Server) handleDocumentMedia(w http.ResponseWriter, r *http.Request) {
+	pubID, err := pathInt(r, "pub_id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid pub_id")
+		return
+	}
+	docID, err := pathInt(r, "doc_id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid doc_id")
+		return
+	}
+	res, err := s.Service.GetDocumentMedia(r.Context(), pubID, docID)
+	if err != nil {
+		writeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleListSongs(w http.ResponseWriter, r *http.Request) {
+	format := r.URL.Query().Get("format")
+	lang := r.URL.Query().Get("lang")
+	songs, err := s.Service.ListSongs(r.Context(), format, lang)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	if lang == "" {
+		lang = s.Store.GetLanguage()
+	}
+	if format == "" {
+		format = "video"
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"langwritten": lang,
+		"format":      format,
+		"count":       len(songs),
+		"songs":       songs,
 	})
-	return total
+}
+
+func (s *Server) handleGetSong(w http.ResponseWriter, r *http.Request) {
+	songNum, err := pathInt(r, "song_num")
+	if err != nil || songNum <= 0 {
+		writeError(w, http.StatusBadRequest, "invalid song_num")
+		return
+	}
+	format := r.URL.Query().Get("format")
+	lang := r.URL.Query().Get("lang")
+	song, err := s.Service.GetSong(r.Context(), songNum, format, lang)
+	if err != nil {
+		writeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, song)
+}
+
+func (s *Server) handleGetYeartext(w http.ResponseWriter, r *http.Request) {
+	lang := r.URL.Query().Get("lang")
+	year := queryInt(r, "year", 0)
+	yt := s.Service.GetYeartext(r.Context(), lang, year)
+	writeJSON(w, http.StatusOK, yt)
+}
+
+func (s *Server) handleSaveYeartext(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Lang     string `json:"lang"`
+		Year     int    `json:"year"`
+		Text     string `json:"text"`
+		Citation string `json:"citation"`
+		FontSize int    `json:"font_size"`
+		Reset    bool   `json:"reset"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	yt := s.Service.SaveYeartext(r.Context(), req.Lang, req.Year, req.Text, req.Citation, req.FontSize, req.Reset)
+	s.Projector.SetYeartext(yt.Text, yt.Citation, yt.FontSize)
+	writeJSON(w, http.StatusOK, yt)
+}
+
+func (s *Server) handleProjectorState(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.Projector.Snapshot())
+}
+
+func (s *Server) handleProjectorCommand(w http.ResponseWriter, r *http.Request) {
+	var cmd ProjectorCommand
+	if err := json.NewDecoder(r.Body).Decode(&cmd); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON command")
+		return
+	}
+	st := s.Projector.Apply(cmd)
+	writeJSON(w, http.StatusOK, st)
 }
 
 func (s *Server) handleDownloadedManager(w http.ResponseWriter, r *http.Request) {
-	activeLang := s.Store.GetLanguage()
-	activeMeps := s.Store.GetMepsLanguageID(activeLang)
-	langFilter := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("lang")))
-	if langFilter != "current" {
-		langFilter = "all"
-	}
-
-	pubs, _ := s.Store.ListPublications("")
-	filtered := make([]db.Publication, 0, len(pubs))
-	var pubBytes int64
-	for _, p := range pubs {
-		if langFilter == "current" && p.MepsLanguageIndex != activeMeps && !strings.EqualFold(p.Language, activeLang) {
-			continue
-		}
-		p.DiskBytes = dirSizeBytes(p.ExtractedDir)
-		pubBytes += p.DiskBytes
-		filtered = append(filtered, p)
-	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
-		"active_lang":        activeLang,
-		"active_lang_badge":  db.GetLangBadge(activeLang),
-		"lang_filter":        langFilter,
-		"total_bytes":        pubBytes,
-		"publications_bytes": pubBytes,
-		"videos_bytes":       0,
-		"audio_bytes":        0,
-		"publications":       filtered,
-		"videos":             []any{},
-		"audio":              []any{},
-	})
+	langFilter := r.URL.Query().Get("lang")
+	writeJSON(w, http.StatusOK, s.Service.GetAllDownloadedManager(langFilter))
 }
 
 // ==================== Daily Text & Meetings ====================
 
 func (s *Server) handleDailyText(w http.ResponseWriter, r *http.Request) {
-	target := time.Now()
-	if raw := strings.TrimSpace(r.URL.Query().Get("date")); raw != "" {
-		parsed, err := time.Parse("2006-01-02", raw)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid date format (expected YYYY-MM-DD)")
-			return
-		}
-		target = parsed
-	}
-	lang := s.Store.GetLanguage()
-	esSym := fmt.Sprintf("es%02d", target.Year()%100)
-	prev := target.AddDate(0, 0, -1).Format("2006-01-02")
-	next := target.AddDate(0, 0, 1).Format("2006-01-02")
-	todayISO := time.Now().Format("2006-01-02")
-	dateLabel := target.Format("Monday, January 2, 2006")
-
-	pub := s.Store.FindLocalPublication(esSym, "", lang)
-	if pub == nil {
-		writeJSON(w, http.StatusOK, map[string]any{
-			"available":   false,
-			"date":        target.Format("2006-01-02"),
-			"date_label":  dateLabel,
-			"is_today":    target.Format("2006-01-02") == todayISO,
-			"prev_date":   prev,
-			"next_date":   next,
-			"es_symbol":   esSym,
-			"langwritten": lang,
-			"error":       fmt.Sprintf("Local %s (%s) not yet downloaded.", esSym, lang),
-		})
-		return
-	}
-	dated, err := jwpub.GetDatedText(pub.DBPath, target, pub.MediaURLPrefix)
+	dateStr := strings.TrimSpace(r.URL.Query().Get("date"))
+	autoDownload := queryBool(r, "auto_download", true)
+	res, err := s.Service.GetDailyText(r.Context(), dateStr, autoDownload)
 	if err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{
-			"available":   false,
-			"date":        target.Format("2006-01-02"),
-			"date_label":  dateLabel,
-			"prev_date":   prev,
-			"next_date":   next,
-			"es_symbol":   esSym,
-			"langwritten": lang,
-			"pub_id":      pub.ID,
-			"error":       err.Error(),
-		})
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"available":       true,
-		"auto_downloaded": false,
-		"date":            target.Format("2006-01-02"),
-		"date_label":      dateLabel,
-		"is_today":        target.Format("2006-01-02") == todayISO,
-		"prev_date":       prev,
-		"next_date":       next,
-		"es_symbol":       esSym,
-		"langwritten":     lang,
-		"pub_id":          pub.ID,
-		"pub_title":       pub.Title,
-		"document_id":     dated.DocumentID,
-		"caption":         dated.Caption,
-		"html":            dated.HTML,
-	})
+	writeJSON(w, http.StatusOK, res)
 }
 
 func (s *Server) handleCurrentMeetings(w http.ResponseWriter, r *http.Request) {
-	target := time.Now()
-	if raw := strings.TrimSpace(r.URL.Query().Get("date")); raw != "" {
-		if parsed, err := time.Parse("2006-01-02", raw); err == nil {
-			target = parsed
-		}
-	}
-	wd := int(target.Weekday())
-	if wd == 0 {
-		wd = 7
-	}
-	monday := target.AddDate(0, 0, -(wd - 1))
-	sunday := monday.AddDate(0, 0, 6)
-	lang := s.Store.GetLanguage()
-
-	oddMonth := int(target.Month())
-	if oddMonth%2 == 0 {
-		oddMonth--
-	}
-	mwbIssue := fmt.Sprintf("%04d%02d", target.Year(), oddMonth)
-
-	wDate := monday.AddDate(0, -2, 0)
-	wIssue := fmt.Sprintf("%04d%02d", wDate.Year(), int(wDate.Month()))
-
-	buildCard := func(kind, sym, issue, fallbackTitle string) map[string]any {
-		local := s.Store.FindLocalPublication(sym, issue, lang)
-		var pubID any
-		var coverURL any
-		title := fallbackTitle
-		if local != nil {
-			pubID = local.ID
-			title = local.Title
-			coverURL = local.CoverURL
-		}
-		return map[string]any{
-			"kind":               kind,
-			"pub_code":           sym,
-			"langwritten":        lang,
-			"issue":              issue,
-			"title":              title,
-			"cover_url":          coverURL,
-			"downloaded":         local != nil,
-			"pub_id":             pubID,
-			"week_doc_id":        nil,
-			"week_article_title": "",
-		}
-	}
-
-	essential := []map[string]any{}
-	for _, spec := range [][3]string{
-		{"sjj", "“Sing Out Joyfully” to Jehovah", "sjj / sjjm"},
-		{"lmd", "Love People—Make Disciples", "lmd"},
-		{"th", "Apply Yourself to Reading and Teaching", "th"},
-	} {
-		local := s.Store.FindLocalPublication(spec[0], "", lang)
-		var pubID any
-		var coverURL any
-		title := spec[1]
-		if local != nil {
-			pubID = local.ID
-			title = local.Title
-			coverURL = local.CoverURL
-		}
-		essential = append(essential, map[string]any{
-			"symbol":      spec[0],
-			"langwritten": lang,
-			"title":       title,
-			"subtitle":    spec[2],
-			"cover_url":   coverURL,
-			"downloaded":  local != nil,
-			"pub_id":      pubID,
-			"size_bytes":  0,
-		})
-	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
-		"date":                 target.Format("2006-01-02"),
-		"langwritten":          lang,
-		"week_start":           monday.Format("2006-01-02"),
-		"week_end":             sunday.Format("2006-01-02"),
-		"week_label":           fmt.Sprintf("%s – %s", monday.Format("January 2"), sunday.Format("January 2, 2006")),
-		"prev_week_date":       target.AddDate(0, 0, -7).Format("2006-01-02"),
-		"next_week_date":       target.AddDate(0, 0, 7).Format("2006-01-02"),
-		"cards":                []any{buildCard("mwb", "mwb", mwbIssue, "Life and Ministry Meeting Workbook"), buildCard("w", "w", wIssue, "The Watchtower")},
-		"meeting_publications": essential,
-	})
-}
-
-// ==================== Bible ====================
-
-func bibleGroup(bookNum int) (string, string) {
-	switch {
-	case bookNum <= 5:
-		return "hebrew", "pentateuch"
-	case bookNum <= 17:
-		return "hebrew", "historical"
-	case bookNum <= 22:
-		return "hebrew", "poetic"
-	case bookNum <= 39:
-		return "hebrew", "prophetic"
-	case bookNum <= 43:
-		return "greek", "gospels"
-	case bookNum == 44:
-		return "greek", "acts"
-	case bookNum <= 65:
-		return "greek", "letters"
-	default:
-		return "greek", "revelation"
-	}
-}
-
-func makeAbbr(title string, num int) string {
-	fields := strings.Fields(strings.TrimSpace(title))
-	if len(fields) == 0 {
-		return strconv.Itoa(num)
-	}
-	if len(fields) >= 2 && len(fields[0]) == 1 && fields[0][0] >= '1' && fields[0][0] <= '3' {
-		r := []rune(fields[1])
-		if len(r) > 2 {
-			r = r[:2]
-		}
-		return fields[0] + string(r)
-	}
-	r := []rune(fields[0])
-	if len(r) > 3 {
-		r = r[:3]
-	}
-	return string(r)
-}
-
-func (s *Server) handleBibleStatus(w http.ResponseWriter, r *http.Request) {
-	lang := s.Store.GetLanguage()
-	biblePub := s.Store.FindBiblePublication(lang)
-	rsgInstalled := s.Store.FindResearchGuide(lang) != nil
-	if biblePub == nil {
-		writeJSON(w, http.StatusOK, map[string]any{
-			"installed":                false,
-			"langwritten":              lang,
-			"lang_badge":               db.GetLangBadge(lang),
-			"publication":              nil,
-			"research_guide_installed": rsgInstalled,
-			"books":                    []any{},
-		})
+	dateStr := strings.TrimSpace(r.URL.Query().Get("date"))
+	res, err := s.Service.GetCurrentMeetings(r.Context(), dateStr)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	rawBooks, _ := jwpub.GetBibleBooks(biblePub.DBPath)
-	out := make([]map[string]any, 0, len(rawBooks))
-	for _, b := range rawBooks {
-		testament, group := bibleGroup(b.BookNumber)
-		name := b.ChapterTitle
-		if name == "" {
-			name = b.DisplayTitle
-		}
-		out = append(out, map[string]any{
-			"book_number":   b.BookNumber,
-			"display_title": b.DisplayTitle,
-			"chapter_title": b.ChapterTitle,
-			"chapter_count": b.ChapterCount,
-			"intro_doc_id":  b.IntroDocID,
-			"outline_doc_id": b.OutlineDocID,
-			"book_doc_id":   b.BookDocID,
-			"abbr":          makeAbbr(name, b.BookNumber),
-			"name":          name,
-			"testament":     testament,
-			"group":         group,
-		})
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"installed":                true,
-		"langwritten":              biblePub.Language,
-		"lang_badge":               db.GetLangBadge(biblePub.Language),
-		"publication":              biblePub,
-		"research_guide_installed": rsgInstalled,
-		"books":                    out,
-	})
+	writeJSON(w, http.StatusOK, res)
+}
+
+// ==================== Bible & 3-Block Research Guide ====================
+
+func (s *Server) handleBibleStatus(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.Service.GetBibleStatus())
 }
 
 func (s *Server) handleBibleChapter(w http.ResponseWriter, r *http.Request) {
@@ -712,38 +653,12 @@ func (s *Server) handleBibleChapter(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid chapter_num")
 		return
 	}
-	biblePub := s.Store.FindBiblePublication(s.Store.GetLanguage())
-	if biblePub == nil {
-		writeError(w, http.StatusNotFound, "Bible is not installed for the active language")
-		return
-	}
-	ch, err := jwpub.GetBibleChapter(biblePub.DBPath, bNum, cNum, biblePub.MediaURLPrefix)
+	res, err := s.Service.GetBibleChapter(bNum, cNum)
 	if err != nil {
 		writeError(w, http.StatusNotFound, err.Error())
 		return
 	}
-	testament, group := bibleGroup(bNum)
-	pID := biblePub.ID
-	writeJSON(w, http.StatusOK, map[string]any{
-		"publication_id": biblePub.ID,
-		"langwritten":    biblePub.Language,
-		"book":           ch.Book,
-		"chapter":        ch.Chapter,
-		"book_title":     ch.BookTitle,
-		"chapter_title":  ch.ChapterTitle,
-		"book_name":      ch.ChapterTitle,
-		"book_abbr":      makeAbbr(ch.ChapterTitle, bNum),
-		"total_chapters": ch.TotalChapters,
-		"intro_doc_id":   ch.IntroDocID,
-		"html":           ch.HTML,
-		"footnotes":      ch.Footnotes,
-		"marginals":      map[string]any{},
-		"prev_chapter":   ch.PrevChapter,
-		"next_chapter":   ch.NextChapter,
-		"testament":      testament,
-		"group":          group,
-		"highlights":     s.Store.ListHighlights("bible", &pID, nil, &bNum, &cNum, "", "", false),
-	})
+	writeJSON(w, http.StatusOK, res)
 }
 
 func (s *Server) handleBibleIntro(w http.ResponseWriter, r *http.Request) {
@@ -789,62 +704,134 @@ func (s *Server) handleBibleIntro(w http.ResponseWriter, r *http.Request) {
 	writeError(w, http.StatusNotFound, "book not found")
 }
 
-// ==================== Catalog & Media ====================
-
-func (s *Server) enrichCatalog(items []db.CatalogEntry, lang string) []db.CatalogEntry {
-	for i := range items {
-		issueStr := ""
-		if items[i].IssueTag != 0 {
-			issueStr = strconv.Itoa(items[i].IssueTag)
-		}
-		if local := s.Store.FindLocalPublication(items[i].KeySymbol, issueStr, lang); local != nil {
-			items[i].Downloaded = true
-			id := local.ID
-			items[i].LocalPubID = &id
-			if local.CoverURL != nil {
-				items[i].CoverProxyURL = local.CoverURL
-				continue
-			}
-		}
-		items[i].CoverProxyURL = proxiedThumb(items[i].CoverURL)
+func (s *Server) handleBibleChapterAudio(w http.ResponseWriter, r *http.Request) {
+	bNum, err := pathInt(r, "book_num")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid book_num")
+		return
 	}
-	return items
+	cNum, err := pathInt(r, "chapter_num")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid chapter_num")
+		return
+	}
+	writeJSON(w, http.StatusOK, s.Service.GetBibleChapterAudio(r.Context(), bNum, cNum))
 }
 
+func (s *Server) handleBibleVerseStudy(w http.ResponseWriter, r *http.Request) {
+	bNum, err := pathInt(r, "book_num")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid book_num")
+		return
+	}
+	cNum, err := pathInt(r, "chapter_num")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid chapter_num")
+		return
+	}
+	vNum, err := pathInt(r, "verse_num")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid verse_num")
+		return
+	}
+	lang := strings.TrimSpace(r.URL.Query().Get("lang"))
+	res, err := s.Service.GetBibleVerseStudy(bNum, cNum, vNum, lang)
+	if err != nil {
+		writeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleBibleDownloadBundle(w http.ResponseWriter, r *http.Request) {
+	lang := strings.TrimSpace(r.URL.Query().Get("langwritten"))
+	res, err := s.Service.DownloadStudyBibleBundle(r.Context(), lang)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "Download failed: "+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+// ==================== Online Catalog v4 ====================
+
 func (s *Server) handleListCatalog(w http.ResponseWriter, r *http.Request) {
-	lang := s.Store.GetLanguage()
 	cat := r.URL.Query().Get("category")
 	search := r.URL.Query().Get("search")
 	limit := queryInt(r, "limit", 60)
+	if limit < 1 {
+		limit = 60
+	} else if limit > 200 {
+		limit = 200
+	}
 	offset := queryInt(r, "offset", 0)
-
-	total, items := s.Store.QueryCatalog(lang, cat, search, limit, offset)
-	items = s.enrichCatalog(items, lang)
-	writeJSON(w, http.StatusOK, map[string]any{
-		"total":       total,
-		"limit":       limit,
-		"offset":      offset,
-		"revision":    "cached",
-		"langwritten": lang,
-		"items":       items,
-	})
+	if offset < 0 {
+		offset = 0
+	}
+	res, err := s.Service.ListCatalog(r.Context(), cat, search, limit, offset)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
 }
 
 func (s *Server) handleLatestCatalog(w http.ResponseWriter, r *http.Request) {
-	lang := s.Store.GetLanguage()
 	limit := queryInt(r, "limit", 10)
-	items := s.enrichCatalog(s.Store.QueryLatestCatalog(lang, limit), lang)
-	writeJSON(w, http.StatusOK, map[string]any{
-		"langwritten": lang,
-		"revision":    "cached",
-		"count":       len(items),
-		"items":       items,
-	})
+	if limit < 1 {
+		limit = 10
+	} else if limit > 30 {
+		limit = 30
+	}
+	res, err := s.Service.LatestCatalog(r.Context(), limit)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
 }
+
+func (s *Server) handleSyncCatalog(w http.ResponseWriter, r *http.Request) {
+	info, err := s.Service.SyncCatalog(r.Context(), true)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, info)
+}
+
+func (s *Server) handleDownloadCatalogPub(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Pub         string `json:"pub"`
+		Issue       any    `json:"issue"`
+		LangWritten string `json:"langwritten"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.Pub) == "" {
+		writeError(w, http.StatusBadRequest, "missing pub symbol")
+		return
+	}
+	pub, err := s.Service.DownloadAndImportPublication(
+		r.Context(),
+		req.Pub,
+		stringifyIssue(req.Issue),
+		req.LangWritten,
+	)
+	if err != nil {
+		if strings.Contains(err.Error(), "not found") {
+			writeError(w, http.StatusNotFound, err.Error())
+			return
+		}
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, pub)
+}
+
+// ==================== Mediator Media & Offline Downloads ====================
 
 func (s *Server) handleThumbProxy(w http.ResponseWriter, r *http.Request) {
 	rawURL := r.URL.Query().Get("url")
-	client, err := s.makeDownloader()
+	client, err := downloader.NewClient(s.Paths.DownloadsDir, s.Store.GetProxyURL(), 30*time.Second)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
@@ -859,107 +846,131 @@ func (s *Server) handleThumbProxy(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleLatestVideos(w http.ResponseWriter, r *http.Request) {
+	limit := queryInt(r, "limit", 20)
+	if limit < 1 {
+		limit = 20
+	} else if limit > 50 {
+		limit = 50
+	}
+	refresh := queryBool(r, "refresh", false)
+	videos, err := s.Service.GetLatestVideos(r.Context(), limit, refresh)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"langwritten": s.Store.GetLanguage(),
-		"count":       0,
-		"videos":      []any{},
+		"count":       len(videos),
+		"videos":      videos,
 	})
 }
 
 func (s *Server) handleMediaCategory(w http.ResponseWriter, r *http.Request) {
 	key := r.PathValue("category_key")
-	writeJSON(w, http.StatusOK, map[string]any{
-		"langwritten":   s.Store.GetLanguage(),
-		"key":           key,
-		"name":          key,
-		"type":          "container",
-		"subcategories": []any{},
-		"media":         []any{},
-	})
+	refresh := queryBool(r, "refresh", false)
+	cat, err := s.Service.GetMediatorCategory(r.Context(), key, refresh)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, cat)
+}
+
+func (s *Server) handleDownloadVideoMP4(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		GUID              string `json:"guid"`
+		Title             string `json:"title"`
+		Quality           string `json:"quality"`
+		URL               string `json:"url"`
+		DurationFormatted string `json:"duration_formatted"`
+		ThumbnailURL      string `json:"thumbnail_url"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.URL) == "" {
+		writeError(w, http.StatusBadRequest, "missing video download parameters")
+		return
+	}
+	res, err := s.Service.DownloadVideoMP4(
+		r.Context(),
+		req.GUID, req.Title, req.Quality, req.URL, req.DurationFormatted, req.ThumbnailURL,
+	)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleDownloadAudioMP3(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		GUID              string `json:"guid"`
+		Title             string `json:"title"`
+		URL               string `json:"url"`
+		AlbumTitle        string `json:"album_title"`
+		DurationFormatted string `json:"duration_formatted"`
+		ThumbnailURL      string `json:"thumbnail_url"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.URL) == "" {
+		writeError(w, http.StatusBadRequest, "missing audio download parameters")
+		return
+	}
+	res, err := s.Service.DownloadAudioMP3(
+		r.Context(),
+		req.GUID, req.Title, req.URL, req.AlbumTitle, req.DurationFormatted, req.ThumbnailURL,
+	)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
 }
 
 func (s *Server) handleDownloadedMedia(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"videos": []any{}, "audio": []any{}})
+	videos, audio := s.Service.GetDownloadedMedia()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"videos": videos,
+		"audio":  audio,
+	})
 }
 
-// ==================== Link Resolver (Bible Verses) ====================
+func (s *Server) handleDeleteDownloadedMedia(w http.ResponseWriter, r *http.Request) {
+	mediaType := strings.ToLower(strings.TrimSpace(r.PathValue("media_type")))
+	guid := r.PathValue("guid")
+	var ok bool
+	switch mediaType {
+	case "video":
+		ok = s.Store.DeleteDownloadedVideo(guid)
+	case "audio":
+		ok = s.Store.DeleteDownloadedAudio(guid)
+	default:
+		writeError(w, http.StatusBadRequest, "invalid media_type")
+		return
+	}
+	if !ok {
+		writeError(w, http.StatusNotFound, "media item not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"deleted": true})
+}
+
+func (s *Server) handleResolveArticleVideo(w http.ResponseWriter, r *http.Request) {
+	href := r.URL.Query().Get("href")
+	dataVideo := r.URL.Query().Get("data_video")
+	vid := s.Service.ResolveArticleVideo(r.Context(), href, dataVideo)
+	if vid == nil {
+		writeError(w, http.StatusNotFound, "video not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, vid)
+}
+
+// ==================== Universal jwpub:// Link Resolver ====================
 
 func (s *Server) handleResolveLink(w http.ResponseWriter, r *http.Request) {
 	href := strings.TrimSpace(r.URL.Query().Get("href"))
-	lang := s.Store.GetLanguage()
-	if curPubID := queryOptInt(r, "current_pub_id"); curPubID != nil {
-		if pub, err := s.Store.GetPublication(*curPubID); err == nil && pub.Language != "" {
-			lang = pub.Language
-		}
-	}
-
-	if m := bibleHrefRe.FindStringSubmatch(href); len(m) > 0 {
-		b1, _ := strconv.Atoi(m[2])
-		c1, _ := strconv.Atoi(m[3])
-		var v1, v2 *int
-		if m[4] != "" {
-			v, _ := strconv.Atoi(m[4])
-			v1 = &v
-		}
-		if m[7] != "" {
-			v, _ := strconv.Atoi(m[7])
-			v2 = &v
-		} else {
-			v2 = v1
-		}
-
-		biblePub := s.Store.FindBiblePublication(lang)
-		if biblePub == nil {
-			biblePub = s.Store.FindBiblePublication(s.Store.GetLanguage())
-		}
-		if biblePub == nil {
-			writeJSON(w, http.StatusOK, map[string]any{
-				"kind":            "bible",
-				"installed":       false,
-				"href":            href,
-				"langwritten":     lang,
-				"book":            b1,
-				"chapter":         c1,
-				"verse_start":     v1,
-				"verse_end":       v2,
-				"reference":       fmt.Sprintf("Book %d %d", b1, c1),
-				"download_symbol": "nwtsty",
-			})
-			return
-		}
-		bookName, verses, _ := jwpub.GetBibleVerses(biblePub.DBPath, b1, c1, v1, v2)
-		ref := fmt.Sprintf("%s %d", bookName, c1)
-		if v1 != nil && v2 != nil && *v1 != *v2 {
-			ref = fmt.Sprintf("%s %d:%d–%d", bookName, c1, *v1, *v2)
-		} else if v1 != nil {
-			ref = fmt.Sprintf("%s %d:%d", bookName, c1, *v1)
-		}
-		writeJSON(w, http.StatusOK, map[string]any{
-			"kind":              "bible",
-			"installed":         true,
-			"href":              href,
-			"langwritten":       biblePub.Language,
-			"lang_badge":        db.GetLangBadge(biblePub.Language),
-			"bible_pub_id":      biblePub.ID,
-			"bible_title":       biblePub.Title,
-			"book":              b1,
-			"chapter":           c1,
-			"verse_start":       v1,
-			"verse_end":         v2,
-			"reference":         ref,
-			"verses":            verses,
-			"rsg_installed":     s.Store.FindResearchGuide(biblePub.Language) != nil,
-			"rsg_verse_entries": []any{},
-		})
-		return
-	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
-		"kind":      "unknown",
-		"installed": false,
-		"href":      href,
-		"message":   "Link resolution for this URI will be completed in Step 2 of the Go migration.",
-	})
+	dataVideo := strings.TrimSpace(r.URL.Query().Get("data_video"))
+	curPubID := queryOptInt(r, "current_pub_id")
+	res := s.Service.ResolveJwpubLink(r.Context(), href, dataVideo, curPubID)
+	writeJSON(w, http.StatusOK, res)
 }
 
 // ==================== Personal Study (Tags & Highlights) ====================
@@ -970,7 +981,7 @@ func (s *Server) handleListTags(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleListHighlights(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	savedOnly := strings.EqualFold(q.Get("saved_only"), "true")
+	savedOnly := queryBool(r, "saved_only", false)
 	items := s.Store.ListHighlights(
 		q.Get("target_type"),
 		queryOptInt(r, "publication_id"),

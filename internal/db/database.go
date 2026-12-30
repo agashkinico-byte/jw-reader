@@ -122,10 +122,40 @@ type CatalogEntry struct {
 	CoverURL      *string `json:"cover_url"`
 	CoverProxyURL *string `json:"cover_proxy_url"`
 	SizeBytes     int64   `json:"size_bytes"`
+	DatedStart    *string `json:"dated_start,omitempty"`
+	DatedEnd      *string `json:"dated_end,omitempty"`
 	CatalogedOn   string  `json:"cataloged_on"`
 	LastModified  string  `json:"last_modified"`
 	Downloaded    bool    `json:"downloaded"`
 	LocalPubID    *int    `json:"local_pub_id"`
+}
+
+// DownloadedVideo represents an offline MP4 file tracked in `downloaded_videos`.
+type DownloadedVideo struct {
+	GUID              string `json:"guid"`
+	Title             string `json:"title"`
+	Quality           string `json:"quality"`
+	DurationFormatted string `json:"duration_formatted"`
+	ThumbnailURL      string `json:"thumbnail_url"`
+	LocalPath         string `json:"local_path"`
+	LocalURL          string `json:"local_url"`
+	Filesize          int64  `json:"filesize"`
+	LangWritten       string `json:"langwritten"`
+	LangBadge         string `json:"lang_badge"`
+}
+
+// DownloadedAudio represents an offline MP3 file tracked in `downloaded_audio`.
+type DownloadedAudio struct {
+	GUID              string `json:"guid"`
+	Title             string `json:"title"`
+	AlbumTitle        string `json:"album_title"`
+	DurationFormatted string `json:"duration_formatted"`
+	ThumbnailURL      string `json:"thumbnail_url"`
+	LocalPath         string `json:"local_path"`
+	LocalURL          string `json:"local_url"`
+	Filesize          int64  `json:"filesize"`
+	LangWritten       string `json:"langwritten"`
+	LangBadge         string `json:"lang_badge"`
 }
 
 // Highlight represents a user highlight/note/tag entry in `highlights`.
@@ -785,15 +815,181 @@ func (s *Store) DeletePublication(id int, removeFiles bool) bool {
 	return true
 }
 
-// ==================== Catalog Cache Queries ====================
+// ==================== Catalog Cache Queries & Transactional Updates ====================
+
+var categoryAliases = map[string]string{
+	"все": "All", "all": "All",
+	"библия": "Bibles", "библии": "Bibles", "bibles": "Bibles", "bible": "Bibles",
+	"книга": "Books", "книги": "Books", "books": "Books", "book": "Books",
+	"брошюра": "Brochures", "брошюры": "Brochures", "brochures": "Brochures", "brochure": "Brochures",
+	"журнал": "Magazines", "журналы": "Magazines", "magazines": "Magazines", "magazine": "Magazines",
+	"встречи": "Workbooks", "рабочие тетради": "Workbooks", "workbooks": "Workbooks", "workbook": "Workbooks",
+	"справочник": "Reference", "справочники": "Reference", "reference": "Reference",
+	"указания": "Guidelines", "guidelines": "Guidelines",
+}
+
+// NormalizeCategory maps Russian/English category names to canonical English names.
+func NormalizeCategory(cat string) string {
+	low := strings.ToLower(strings.TrimSpace(cat))
+	if low == "" {
+		return ""
+	}
+	if canon, ok := categoryAliases[low]; ok {
+		return canon
+	}
+	return strings.TrimSpace(cat)
+}
+
+func (s *Store) GetCatalogMeta() map[string]string {
+	out := map[string]string{}
+	rows, err := s.DB.Query(`SELECT key, value FROM catalog_meta`)
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var k, v string
+		if err := rows.Scan(&k, &v); err == nil {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// ReplaceCatalogEntries atomically replaces all catalog_cache entries for langwritten in ONE SQLite transaction.
+func (s *Store) ReplaceCatalogEntries(langwritten string, entries []CatalogEntry, revision string) (int, error) {
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer func() {
+		if err != nil {
+			_ = tx.Rollback()
+		}
+	}()
+
+	if _, err = tx.Exec(`DELETE FROM catalog_cache WHERE langwritten = ?`, langwritten); err != nil {
+		return 0, err
+	}
+
+	stmt, err := tx.Prepare(`
+		INSERT OR REPLACE INTO catalog_cache (
+			catalog_pub_id, langwritten, meps_language_id,
+			key_symbol, symbol, issue_tag, year, pub_type_id,
+			category, title, short_title, issue_title, cover_title,
+			cover_url, size_bytes, dated_start, dated_end,
+			cataloged_on, last_modified
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+	if err != nil {
+		return 0, err
+	}
+	defer stmt.Close()
+
+	for _, e := range entries {
+		if _, err = stmt.Exec(
+			e.CatalogPubID, e.LangWritten, e.MepsLangID,
+			e.KeySymbol, e.Symbol, e.IssueTag, e.Year, e.PubTypeID,
+			e.Category, e.Title, e.ShortTitle, e.IssueTitle, e.CoverTitle,
+			e.CoverURL, e.SizeBytes, e.DatedStart, e.DatedEnd,
+			e.CatalogedOn, e.LastModified,
+		); err != nil {
+			return 0, err
+		}
+	}
+
+	if _, err = tx.Exec(
+		`INSERT INTO catalog_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+		"rev_"+langwritten, revision,
+	); err != nil {
+		return 0, err
+	}
+	if _, err = tx.Exec(
+		`INSERT INTO catalog_meta (key, value) VALUES (?, CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value = CURRENT_TIMESTAMP`,
+		"updated_"+langwritten,
+	); err != nil {
+		return 0, err
+	}
+
+	if err = tx.Commit(); err != nil {
+		return 0, err
+	}
+	return len(entries), nil
+}
+
+func (s *Store) FindCatalogDatedPub(lang, keySymbol, dateISO string) *CatalogEntry {
+	rows, err := s.DB.Query(`
+		SELECT id, catalog_pub_id, langwritten, meps_language_id, key_symbol, symbol,
+		       issue_tag, year, pub_type_id, category, title, COALESCE(short_title,''),
+		       COALESCE(issue_title,''), COALESCE(cover_title,''), cover_url, COALESCE(size_bytes,0),
+		       COALESCE(cataloged_on,''), COALESCE(last_modified,'')
+		FROM catalog_cache
+		WHERE langwritten = ? AND LOWER(key_symbol) = LOWER(?)
+		  AND dated_start IS NOT NULL AND dated_end IS NOT NULL
+		  AND dated_start <= ? AND dated_end >= ?
+		ORDER BY issue_tag DESC LIMIT 1`, lang, keySymbol, dateISO, dateISO)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	items := s.scanCatalogRows(rows)
+	if len(items) == 0 {
+		return nil
+	}
+	return &items[0]
+}
+
+func (s *Store) FindCatalogEntry(lang, keySymbol string, issueTag int) *CatalogEntry {
+	var rows *sql.Rows
+	var err error
+	if issueTag != 0 {
+		rows, err = s.DB.Query(`
+			SELECT id, catalog_pub_id, langwritten, meps_language_id, key_symbol, symbol,
+			       issue_tag, year, pub_type_id, category, title, COALESCE(short_title,''),
+			       COALESCE(issue_title,''), COALESCE(cover_title,''), cover_url, COALESCE(size_bytes,0),
+			       COALESCE(cataloged_on,''), COALESCE(last_modified,'')
+			FROM catalog_cache
+			WHERE langwritten = ? AND LOWER(key_symbol) = LOWER(?) AND issue_tag = ?
+			LIMIT 1`, lang, keySymbol, issueTag)
+	} else {
+		rows, err = s.DB.Query(`
+			SELECT id, catalog_pub_id, langwritten, meps_language_id, key_symbol, symbol,
+			       issue_tag, year, pub_type_id, category, title, COALESCE(short_title,''),
+			       COALESCE(issue_title,''), COALESCE(cover_title,''), cover_url, COALESCE(size_bytes,0),
+			       COALESCE(cataloged_on,''), COALESCE(last_modified,'')
+			FROM catalog_cache
+			WHERE langwritten = ? AND (LOWER(key_symbol) = LOWER(?) OR LOWER(symbol) = LOWER(?))
+			ORDER BY year DESC, issue_tag DESC LIMIT 1`, lang, keySymbol, keySymbol)
+	}
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	items := s.scanCatalogRows(rows)
+	if len(items) == 0 {
+		return nil
+	}
+	return &items[0]
+}
 
 func (s *Store) QueryCatalog(lang, category, search string, limit, offset int) (int, []CatalogEntry) {
 	where := []string{"langwritten = ?"}
 	args := []any{lang}
 
-	if category != "" && !strings.EqualFold(category, "All") && category != "Все" {
-		where = append(where, "LOWER(category) = LOWER(?)")
-		args = append(args, category)
+	normCat := NormalizeCategory(category)
+	if normCat != "" && normCat != "All" {
+		var placeholders []string
+		for k, v := range categoryAliases {
+			if v == normCat {
+				placeholders = append(placeholders, "?")
+				args = append(args, k)
+			}
+		}
+		if len(placeholders) > 0 {
+			where = append(where, fmt.Sprintf("LOWER(category) IN (%s)", strings.Join(placeholders, ",")))
+		} else {
+			where = append(where, "LOWER(category) = LOWER(?)")
+			args = append(args, normCat)
+		}
 	}
 	if strings.TrimSpace(search) != "" {
 		q := "%" + strings.TrimSpace(search) + "%"
@@ -821,6 +1017,132 @@ func (s *Store) QueryCatalog(lang, category, search string, limit, offset int) (
 	defer rows.Close()
 
 	return total, s.scanCatalogRows(rows)
+}
+
+// ==================== Downloaded Videos & Audio ====================
+
+func (s *Store) RecordDownloadedVideo(v DownloadedVideo) error {
+	if v.LangWritten == "" {
+		v.LangWritten = "E"
+	}
+	_, err := s.DB.Exec(`
+		INSERT INTO downloaded_videos (guid, title, quality, duration_formatted, thumbnail_url, local_path, filesize, langwritten)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(guid) DO UPDATE SET
+			title = excluded.title,
+			quality = excluded.quality,
+			duration_formatted = excluded.duration_formatted,
+			thumbnail_url = excluded.thumbnail_url,
+			local_path = excluded.local_path,
+			filesize = excluded.filesize,
+			langwritten = excluded.langwritten,
+			downloaded_at = CURRENT_TIMESTAMP`,
+		v.GUID, v.Title, v.Quality, v.DurationFormatted, v.ThumbnailURL, v.LocalPath, v.Filesize, v.LangWritten,
+	)
+	return err
+}
+
+func (s *Store) GetDownloadedVideosMap() map[string]DownloadedVideo {
+	out := map[string]DownloadedVideo{}
+	rows, err := s.DB.Query(`
+		SELECT guid, title, quality, COALESCE(duration_formatted,''), COALESCE(thumbnail_url,''),
+		       local_path, COALESCE(filesize,0), COALESCE(langwritten,'E')
+		FROM downloaded_videos ORDER BY downloaded_at DESC`)
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var v DownloadedVideo
+		if err := rows.Scan(&v.GUID, &v.Title, &v.Quality, &v.DurationFormatted, &v.ThumbnailURL, &v.LocalPath, &v.Filesize, &v.LangWritten); err != nil {
+			continue
+		}
+		if fi, err := os.Stat(v.LocalPath); err != nil || fi.IsDir() {
+			continue
+		}
+		if rel, err := filepath.Rel(s.LibraryRoot, v.LocalPath); err == nil {
+			v.LocalURL = "/library-files/" + filepath.ToSlash(rel)
+		}
+		v.LangBadge = GetLangBadge(v.LangWritten)
+		out[v.GUID] = v
+	}
+	return out
+}
+
+func (s *Store) DeleteDownloadedVideo(guid string) bool {
+	var lp string
+	if err := s.DB.QueryRow(`SELECT local_path FROM downloaded_videos WHERE guid = ?`, guid).Scan(&lp); err != nil {
+		return false
+	}
+	_, _ = s.DB.Exec(`DELETE FROM downloaded_videos WHERE guid = ?`, guid)
+	cleanRoot := filepath.Clean(s.LibraryRoot) + string(os.PathSeparator)
+	cleanTarget := filepath.Clean(lp)
+	if strings.HasPrefix(cleanTarget, cleanRoot) {
+		_ = os.Remove(cleanTarget)
+	}
+	return true
+}
+
+func (s *Store) RecordDownloadedAudio(a DownloadedAudio) error {
+	if a.LangWritten == "" {
+		a.LangWritten = "E"
+	}
+	_, err := s.DB.Exec(`
+		INSERT INTO downloaded_audio (guid, title, album_title, duration_formatted, thumbnail_url, local_path, filesize, langwritten)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(guid) DO UPDATE SET
+			title = excluded.title,
+			album_title = excluded.album_title,
+			duration_formatted = excluded.duration_formatted,
+			thumbnail_url = excluded.thumbnail_url,
+			local_path = excluded.local_path,
+			filesize = excluded.filesize,
+			langwritten = excluded.langwritten,
+			downloaded_at = CURRENT_TIMESTAMP`,
+		a.GUID, a.Title, a.AlbumTitle, a.DurationFormatted, a.ThumbnailURL, a.LocalPath, a.Filesize, a.LangWritten,
+	)
+	return err
+}
+
+func (s *Store) GetDownloadedAudioMap() map[string]DownloadedAudio {
+	out := map[string]DownloadedAudio{}
+	rows, err := s.DB.Query(`
+		SELECT guid, title, COALESCE(album_title,''), COALESCE(duration_formatted,''),
+		       COALESCE(thumbnail_url,''), local_path, COALESCE(filesize,0), COALESCE(langwritten,'E')
+		FROM downloaded_audio ORDER BY downloaded_at DESC`)
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var a DownloadedAudio
+		if err := rows.Scan(&a.GUID, &a.Title, &a.AlbumTitle, &a.DurationFormatted, &a.ThumbnailURL, &a.LocalPath, &a.Filesize, &a.LangWritten); err != nil {
+			continue
+		}
+		if fi, err := os.Stat(a.LocalPath); err != nil || fi.IsDir() {
+			continue
+		}
+		if rel, err := filepath.Rel(s.LibraryRoot, a.LocalPath); err == nil {
+			a.LocalURL = "/library-files/" + filepath.ToSlash(rel)
+		}
+		a.LangBadge = GetLangBadge(a.LangWritten)
+		out[a.GUID] = a
+	}
+	return out
+}
+
+func (s *Store) DeleteDownloadedAudio(guid string) bool {
+	var lp string
+	if err := s.DB.QueryRow(`SELECT local_path FROM downloaded_audio WHERE guid = ?`, guid).Scan(&lp); err != nil {
+		return false
+	}
+	_, _ = s.DB.Exec(`DELETE FROM downloaded_audio WHERE guid = ?`, guid)
+	cleanRoot := filepath.Clean(s.LibraryRoot) + string(os.PathSeparator)
+	cleanTarget := filepath.Clean(lp)
+	if strings.HasPrefix(cleanTarget, cleanRoot) {
+		_ = os.Remove(cleanTarget)
+	}
+	return true
 }
 
 func (s *Store) QueryLatestCatalog(lang string, limit int) []CatalogEntry {

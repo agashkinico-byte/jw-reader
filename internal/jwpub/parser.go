@@ -14,7 +14,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -23,6 +25,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	_ "modernc.org/sqlite"
 )
@@ -31,6 +34,7 @@ var (
 	jwpubXorKey, _ = hex.DecodeString("11cbb5587e32846d4c26790c633da289f66fe5842a3a585ce1bc3a294af5ada7")
 	mediaSrcRe     = regexp.MustCompile(`(?i)jwpub-media://([^"'\s<>]+)`)
 	safeFolderRe   = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
+	mepsDocLinkRe  = regexp.MustCompile(`(?i)jwpub://p/[^:/]+:(\d+)`)
 	verseIDRe      = regexp.MustCompile(`id="v(\d+)-(\d+)-(\d+)(?:-\d+)?"`)
 )
 
@@ -103,6 +107,7 @@ type TOCResult struct {
 type DocumentResult struct {
 	DocumentID     int               `json:"document_id"`
 	MepsDocumentID *int              `json:"meps_document_id"`
+	ChapterNumber  *int              `json:"chapter_number,omitempty"`
 	Class          string            `json:"class"`
 	Title          string            `json:"title"`
 	Subtitle       string            `json:"subtitle"`
@@ -111,6 +116,60 @@ type DocumentResult struct {
 	Footnotes      map[string]string `json:"footnotes"`
 	PrevDocID      *int              `json:"prev_doc_id"`
 	NextDocID      *int              `json:"next_doc_id"`
+}
+
+// WeekDocumentInfo identifies the meeting article corresponding to a week date.
+type WeekDocumentInfo struct {
+	DocumentID   int    `json:"document_id"`
+	Title        string `json:"title"`
+	ContextTitle string `json:"context_title"`
+	FirstDate    int    `json:"first_date"`
+	LastDate     int    `json:"last_date"`
+}
+
+// MarginalRef represents a marginal parallel verse citation block.
+type MarginalRef struct {
+	Book       int          `json:"book"`
+	Chapter    int          `json:"chapter"`
+	VerseStart int          `json:"verse_start"`
+	VerseEnd   int          `json:"verse_end,omitempty"`
+	Label      string       `json:"label"`
+	Verses     []BibleVerse `json:"verses"`
+}
+
+// StudyNoteEntry represents a Study Note from nwtsty VerseCommentary.
+type StudyNoteEntry struct {
+	ID    int    `json:"id"`
+	Label string `json:"label"`
+	HTML  string `json:"html"`
+}
+
+// RsgEntry represents a Research Guide (`rsg`) entry for a verse or chapter.
+type RsgEntry struct {
+	Verse int    `json:"verse"`
+	Label string `json:"label"`
+	HTML  string `json:"html"`
+}
+
+// BibleVerseStudyData holds the 3-block Study Bible + Research Guide payload.
+type BibleVerseStudyData struct {
+	Book              int              `json:"book"`
+	Chapter           int              `json:"chapter"`
+	Verse             int              `json:"verse"`
+	BibleVerseID      int              `json:"bible_verse_id"`
+	BookTitle         string           `json:"book_title"`
+	Reference         string           `json:"reference"`
+	VerseHTML         string           `json:"verse_html"`
+	StudyNotes        []StudyNoteEntry `json:"study_notes"`
+	Footnotes         []string         `json:"footnotes"`
+	ParallelRefs      []MarginalRef    `json:"parallel_refs"`
+	RsgVerseEntries   []RsgEntry       `json:"rsg_verse_entries"`
+	RsgChapterEntries []RsgEntry       `json:"rsg_chapter_entries"`
+	LangWritten       string           `json:"langwritten,omitempty"`
+	LangBadge         string           `json:"lang_badge,omitempty"`
+	BibleTitle        string           `json:"bible_title,omitempty"`
+	RsgInstalled      bool             `json:"rsg_installed"`
+	RsgTitle          string           `json:"rsg_title,omitempty"`
 }
 
 // DatedTextResult represents a Daily Text entry extracted from DatedText.
@@ -144,16 +203,17 @@ type BibleVerse struct {
 
 // BibleChapterResult represents a full decoded Bible chapter.
 type BibleChapterResult struct {
-	Book          int               `json:"book"`
-	Chapter       int               `json:"chapter"`
-	BookTitle     string            `json:"book_title"`
-	ChapterTitle  string            `json:"chapter_title"`
-	TotalChapters int               `json:"total_chapters"`
-	IntroDocID    *int              `json:"intro_doc_id"`
-	HTML          string            `json:"html"`
-	Footnotes     map[string]string `json:"footnotes"`
-	PrevChapter   map[string]int    `json:"prev_chapter"`
-	NextChapter   map[string]int    `json:"next_chapter"`
+	Book          int                      `json:"book"`
+	Chapter       int                      `json:"chapter"`
+	BookTitle     string                   `json:"book_title"`
+	ChapterTitle  string                   `json:"chapter_title"`
+	TotalChapters int                      `json:"total_chapters"`
+	IntroDocID    *int                     `json:"intro_doc_id"`
+	HTML          string                   `json:"html"`
+	Footnotes     map[string]string        `json:"footnotes"`
+	Marginals     map[string][]MarginalRef `json:"marginals"`
+	PrevChapter   map[string]int           `json:"prev_chapter"`
+	NextChapter   map[string]int           `json:"next_chapter"`
 }
 
 // Extract unpacks a .jwpub archive into libraryRoot/<folder>/ using archive/zip.
@@ -395,16 +455,19 @@ func zlibDecompress(data []byte) ([]byte, error) {
 }
 
 func isLikelyUTF8HTML(b []byte) bool {
+	if len(b) == 0 || !utf8.Valid(b) {
+		return false
+	}
+	for _, c := range b {
+		if c < 0x20 && c != '\t' && c != '\n' && c != '\r' {
+			return false
+		}
+	}
 	s := string(b)
 	if strings.Contains(s, "<") && strings.Contains(s, ">") {
 		return true
 	}
-	for _, r := range s {
-		if r == unicode.ReplacementChar {
-			return false
-		}
-	}
-	return len(b) > 0 && isPrintableSample(s)
+	return isPrintableSample(s)
 }
 
 func isPrintableSample(s string) bool {
@@ -1005,8 +1068,502 @@ func GetBibleChapter(dbPath string, bookNum, chapterNum int, mediaURLPrefix stri
 		IntroDocID:    nullIntPtr(introDoc),
 		HTML:          strings.Join(parts, "\n"),
 		Footnotes:     footnotes,
+		Marginals:     loadChapterMarginals(conn, meta, bookNum, chapterNum),
 		PrevChapter:   prevCh,
 		NextChapter:   nextCh,
+	}, nil
+}
+
+func loadChapterMarginals(conn *sql.DB, meta pubCryptoMeta, bookNum, chapterNum int) map[string][]MarginalRef {
+	out := map[string][]MarginalRef{}
+	if !tableExists(conn, "BibleCitation") {
+		return out
+	}
+	var firstCit, lastCit sql.NullInt64
+	if err := conn.QueryRow(
+		`SELECT FirstBibleCitationId, LastBibleCitationId FROM BibleChapter WHERE BookNumber = ? AND ChapterNumber = ? LIMIT 1`,
+		bookNum, chapterNum,
+	).Scan(&firstCit, &lastCit); err != nil || !firstCit.Valid || !lastCit.Valid {
+		return out
+	}
+
+	type citItem struct {
+		block int
+		lo    int
+		hi    int
+	}
+	var cits []citItem
+	needed := map[int]bool{}
+	rows, err := conn.Query(
+		`SELECT BlockNumber, FirstBibleVerseId, LastBibleVerseId FROM BibleCitation
+		 WHERE BibleCitationId BETWEEN ? AND ? ORDER BY BlockNumber ASC, ElementNumber ASC`,
+		firstCit.Int64, lastCit.Int64,
+	)
+	if err != nil {
+		return out
+	}
+	for rows.Next() {
+		var blk, lo, hi sql.NullInt64
+		if err := rows.Scan(&blk, &lo, &hi); err == nil && blk.Valid && lo.Valid {
+			loV := int(lo.Int64)
+			hiV := loV
+			if hi.Valid {
+				hiV = int(hi.Int64)
+			}
+			if hiV > loV+7 {
+				hiV = loV + 7
+			}
+			cits = append(cits, citItem{block: int(blk.Int64), lo: loV, hi: hiV})
+			for vid := loV; vid <= hiV; vid++ {
+				needed[vid] = true
+			}
+		}
+	}
+	rows.Close()
+	if len(needed) == 0 {
+		return out
+	}
+
+	vcache := decodeVerseBatch(conn, meta, needed)
+	bookTitles := loadBookTitlesMap(conn)
+
+	for _, cr := range cits {
+		var entries []BibleVerse
+		for vid := cr.lo; vid <= cr.hi; vid++ {
+			if v, ok := vcache[vid]; ok {
+				entries = append(entries, v)
+			}
+		}
+		if len(entries) == 0 {
+			continue
+		}
+		first := entries[0]
+		last := entries[len(entries)-1]
+		bname := bookTitles[first.Book]
+		if bname == "" {
+			bname = fmt.Sprintf("Book %d", first.Book)
+		}
+		lbl := fmt.Sprintf("%s %d:%d", bname, first.Chapter, first.Verse)
+		if first.Verse != last.Verse {
+			lbl = fmt.Sprintf("%s %d:%d–%d", bname, first.Chapter, first.Verse, last.Verse)
+		}
+		k := strconv.Itoa(cr.block)
+		out[k] = append(out[k], MarginalRef{
+			Book:       first.Book,
+			Chapter:    first.Chapter,
+			VerseStart: first.Verse,
+			VerseEnd:   last.Verse,
+			Label:      lbl,
+			Verses:     entries,
+		})
+	}
+	return out
+}
+
+func loadBookTitlesMap(conn *sql.DB) map[int]string {
+	m := map[int]string{}
+	rows, err := conn.Query(`SELECT BibleBookId, COALESCE(BookDisplayTitle,''), COALESCE(ChapterDisplayTitle,'') FROM BibleBook`)
+	if err != nil {
+		return m
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int
+		var bt, ct string
+		if err := rows.Scan(&id, &bt, &ct); err == nil {
+			if ct != "" {
+				m[id] = ct
+			} else {
+				m[id] = bt
+			}
+		}
+	}
+	return m
+}
+
+func decodeVerseBatch(conn *sql.DB, meta pubCryptoMeta, ids map[int]bool) map[int]BibleVerse {
+	out := map[int]BibleVerse{}
+	if len(ids) == 0 {
+		return out
+	}
+	ph := make([]string, 0, len(ids))
+	args := make([]any, 0, len(ids))
+	for id := range ids {
+		ph = append(ph, "?")
+		args = append(args, id)
+	}
+	rows, err := conn.Query(fmt.Sprintf(`SELECT BibleVerseId, Content FROM BibleVerse WHERE BibleVerseId IN (%s)`, strings.Join(ph, ",")), args...)
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var vid int
+		var blob []byte
+		if err := rows.Scan(&vid, &blob); err != nil {
+			continue
+		}
+		_, vh := DecodeContentBlob(blob, meta.LangIdx, meta.Symbol, meta.Year, meta.IssueTag)
+		m := verseIDRe.FindStringSubmatch(vh)
+		if len(m) >= 4 {
+			b, _ := strconv.Atoi(m[1])
+			c, _ := strconv.Atoi(m[2])
+			v, _ := strconv.Atoi(m[3])
+			out[vid] = BibleVerse{VerseID: vid, Book: b, Chapter: c, Verse: v, HTML: vh}
+		}
+	}
+	return out
+}
+
+// FindWeekDocument locates the meeting article for targetDate inside an `mwb` or `w` publication DB.
+func FindWeekDocument(dbPath string, targetDate time.Time) *WeekDocumentInfo {
+	conn, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		return nil
+	}
+	defer conn.Close()
+	if !tableExists(conn, "DatedText") || !tableExists(conn, "Document") {
+		return nil
+	}
+	meta := readCryptoMeta(conn)
+	dateInt, _ := strconv.Atoi(targetDate.Format("20060102"))
+
+	var docID sql.NullInt64
+	var firstOff, lastOff int
+	var content []byte
+	err = conn.QueryRow(
+		`SELECT DocumentId, FirstDateOffset, LastDateOffset, Content
+		 FROM DatedText
+		 WHERE FirstDateOffset <= ? AND LastDateOffset >= ?
+		 ORDER BY FirstDateOffset DESC LIMIT 1`,
+		dateInt, dateInt,
+	).Scan(&docID, &firstOff, &lastOff, &content)
+	if err != nil {
+		return nil
+	}
+
+	_, dtHTML := DecodeContentBlob(content, meta.LangIdx, meta.Symbol, meta.Year, meta.IssueTag)
+	if m := mepsDocLinkRe.FindStringSubmatch(dtHTML); len(m) >= 2 {
+		if mepsID, err := strconv.Atoi(m[1]); err == nil {
+			var tid int
+			var title, ctx sql.NullString
+			if err := conn.QueryRow(
+				`SELECT DocumentId, Title, ContextTitle FROM Document WHERE MepsDocumentId = ? LIMIT 1`, mepsID,
+			).Scan(&tid, &title, &ctx); err == nil {
+				return &WeekDocumentInfo{
+					DocumentID:   tid,
+					Title:        title.String,
+					ContextTitle: ctx.String,
+					FirstDate:    firstOff,
+					LastDate:     lastOff,
+				}
+			}
+		}
+	}
+
+	if docID.Valid {
+		var tid int
+		var title, ctx sql.NullString
+		if err := conn.QueryRow(
+			`SELECT DocumentId, Title, ContextTitle FROM Document WHERE DocumentId = ? LIMIT 1`, docID.Int64,
+		).Scan(&tid, &title, &ctx); err == nil {
+			return &WeekDocumentInfo{
+				DocumentID:   tid,
+				Title:        title.String,
+				ContextTitle: ctx.String,
+				FirstDate:    firstOff,
+				LastDate:     lastOff,
+			}
+		}
+	}
+	return nil
+}
+
+// FindDocumentByMepsID locates and decodes a Document by MepsDocumentId (schema-safe).
+func FindDocumentByMepsID(dbPath string, mepsDocID int, mediaURLPrefix string) (*DocumentResult, error) {
+	conn, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		return nil, err
+	}
+	if !tableExists(conn, "Document") {
+		conn.Close()
+		return nil, nil
+	}
+	cols := tableColumns(conn, "Document")
+	if !cols["MepsDocumentId"] {
+		conn.Close()
+		return nil, nil
+	}
+
+	var docID int
+	var chNum sql.NullInt64
+	if cols["ChapterNumber"] {
+		err = conn.QueryRow(`SELECT DocumentId, ChapterNumber FROM Document WHERE MepsDocumentId = ? LIMIT 1`, mepsDocID).Scan(&docID, &chNum)
+	} else {
+		err = conn.QueryRow(`SELECT DocumentId FROM Document WHERE MepsDocumentId = ? LIMIT 1`, mepsDocID).Scan(&docID)
+	}
+	conn.Close()
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	doc, err := GetDocument(dbPath, docID, mediaURLPrefix)
+	if err != nil {
+		return nil, err
+	}
+	doc.ChapterNumber = nullIntPtr(chNum)
+	return doc, nil
+}
+
+// GetBibleVerseStudyData extracts all 3 study blocks for a clicked Bible verse:
+// 1) nwtsty Study Notes (VerseCommentary) + Footnotes + Parallel BibleCitations
+// 2) Research Guide (`rsg`) entries for this specific verse
+// 3) Research Guide (`rsg`) entries for the entire chapter
+func GetBibleVerseStudyData(
+	bibleDBPath string,
+	bookNum, chapterNum, verseNum int,
+	bibleMediaPrefix string,
+	rsgDBPath string,
+) (*BibleVerseStudyData, error) {
+	conn, err := sql.Open("sqlite", bibleDBPath)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+
+	meta := readCryptoMeta(conn)
+	var bTitle, cTitle string
+	_ = conn.QueryRow(`SELECT COALESCE(BookDisplayTitle,''), COALESCE(ChapterDisplayTitle,'') FROM BibleBook WHERE BibleBookId = ? LIMIT 1`, bookNum).Scan(&bTitle, &cTitle)
+	bookName := cTitle
+	if bookName == "" {
+		bookName = bTitle
+	}
+	if bookName == "" {
+		bookName = fmt.Sprintf("Book %d", bookNum)
+	}
+
+	var firstVid, lastVid int
+	if err := conn.QueryRow(
+		`SELECT FirstVerseId, LastVerseId FROM BibleChapter WHERE BookNumber = ? AND ChapterNumber = ? LIMIT 1`,
+		bookNum, chapterNum,
+	).Scan(&firstVid, &lastVid); err != nil {
+		return nil, fmt.Errorf("chapter %d:%d not found", bookNum, chapterNum)
+	}
+
+	targetVid := -1
+	verseHTML := ""
+	vidToVnum := map[int]int{}
+	vrows, err := conn.Query(
+		`SELECT BibleVerseId, Content FROM BibleVerse WHERE BibleVerseId BETWEEN ? AND ? ORDER BY BibleVerseId ASC`,
+		firstVid, lastVid,
+	)
+	if err != nil {
+		return nil, err
+	}
+	for vrows.Next() {
+		var vid int
+		var blob []byte
+		if err := vrows.Scan(&vid, &blob); err != nil {
+			continue
+		}
+		_, vh := DecodeContentBlob(blob, meta.LangIdx, meta.Symbol, meta.Year, meta.IssueTag)
+		m := verseIDRe.FindStringSubmatch(vh)
+		if len(m) >= 4 {
+			vn, _ := strconv.Atoi(m[3])
+			vidToVnum[vid] = vn
+			if vn == verseNum {
+				targetVid = vid
+				verseHTML = vh
+			}
+		}
+	}
+	vrows.Close()
+	if targetVid < 0 {
+		return nil, fmt.Errorf("verse %d:%d:%d not found", bookNum, chapterNum, verseNum)
+	}
+
+	// 1a. Study Notes from nwtsty VerseCommentary
+	studyNotes := []StudyNoteEntry{}
+	if tableExists(conn, "VerseCommentary") && tableExists(conn, "VerseCommentaryMap") {
+		if rows, err := conn.Query(`
+			SELECT vc.VerseCommentaryId, COALESCE(vc.Label,''), vc.Content
+			FROM VerseCommentaryMap vcm
+			JOIN VerseCommentary vc ON vc.VerseCommentaryId = vcm.VerseCommentaryId
+			WHERE vcm.BibleVerseId = ?
+			ORDER BY vc.VerseCommentaryId ASC`, targetVid); err == nil {
+			for rows.Next() {
+				var id int
+				var lbl string
+				var blob []byte
+				if err := rows.Scan(&id, &lbl, &blob); err == nil {
+					_, h := DecodeContentBlob(blob, meta.LangIdx, meta.Symbol, meta.Year, meta.IssueTag)
+					studyNotes = append(studyNotes, StudyNoteEntry{
+						ID:    id,
+						Label: lbl,
+						HTML:  rewriteMediaURLs(h, bibleMediaPrefix),
+					})
+				}
+			}
+			rows.Close()
+		}
+	}
+
+	// 1b. Footnotes for this verse
+	footnotes := []string{}
+	if tableExists(conn, "Footnote") {
+		if rows, err := conn.Query(`SELECT Content FROM Footnote WHERE BibleVerseId = ? ORDER BY FootnoteId ASC`, targetVid); err == nil {
+			for rows.Next() {
+				var blob []byte
+				if err := rows.Scan(&blob); err == nil {
+					_, h := DecodeContentBlob(blob, meta.LangIdx, meta.Symbol, meta.Year, meta.IssueTag)
+					if h != "" {
+						footnotes = append(footnotes, rewriteMediaURLs(h, bibleMediaPrefix))
+					}
+				}
+			}
+			rows.Close()
+		}
+	}
+
+	// 1c. Parallel BibleCitations for this verse
+	parallelRefs := []MarginalRef{}
+	if tableExists(conn, "BibleCitation") {
+		type citSpan struct{ lo, hi int }
+		var spans []citSpan
+		needed := map[int]bool{}
+		if rows, err := conn.Query(`
+			SELECT FirstBibleVerseId, LastBibleVerseId FROM BibleCitation
+			WHERE BibleVerseId = ? AND FirstBibleVerseId IS NOT NULL
+			ORDER BY BlockNumber ASC, ElementNumber ASC LIMIT 25`, targetVid); err == nil {
+			for rows.Next() {
+				var lo, hi sql.NullInt64
+				if err := rows.Scan(&lo, &hi); err == nil && lo.Valid {
+					loV := int(lo.Int64)
+					hiV := loV
+					if hi.Valid {
+						hiV = int(hi.Int64)
+					}
+					if hiV > loV+4 {
+						hiV = loV + 4
+					}
+					spans = append(spans, citSpan{loV, hiV})
+					for vid := loV; vid <= hiV; vid++ {
+						needed[vid] = true
+					}
+				}
+			}
+			rows.Close()
+		}
+		vcache := decodeVerseBatch(conn, meta, needed)
+		bookTitles := loadBookTitlesMap(conn)
+		seenLbl := map[string]bool{}
+		for _, sp := range spans {
+			var entries []BibleVerse
+			for vid := sp.lo; vid <= sp.hi; vid++ {
+				if v, ok := vcache[vid]; ok {
+					entries = append(entries, v)
+				}
+			}
+			if len(entries) == 0 {
+				continue
+			}
+			first, last := entries[0], entries[len(entries)-1]
+			bname := bookTitles[first.Book]
+			if bname == "" {
+				bname = fmt.Sprintf("Book %d", first.Book)
+			}
+			lbl := fmt.Sprintf("%s %d:%d", bname, first.Chapter, first.Verse)
+			if first.Verse != last.Verse {
+				lbl = fmt.Sprintf("%s %d:%d–%d", bname, first.Chapter, first.Verse, last.Verse)
+			}
+			if seenLbl[lbl] {
+				continue
+			}
+			seenLbl[lbl] = true
+			parallelRefs = append(parallelRefs, MarginalRef{
+				Book:       first.Book,
+				Chapter:    first.Chapter,
+				VerseStart: first.Verse,
+				VerseEnd:   last.Verse,
+				Label:      lbl,
+				Verses:     entries,
+			})
+		}
+	}
+
+	// 2 & 3. Research Guide (`rsg`) — Current Verse AND Whole Chapter
+	rsgVerse := []RsgEntry{}
+	rsgChapter := []RsgEntry{}
+	if rsgDBPath != "" {
+		if fi, err := os.Stat(rsgDBPath); err == nil && !fi.IsDir() {
+			if rconn, err := sql.Open("sqlite", rsgDBPath); err == nil {
+				defer rconn.Close()
+				rmeta := readCryptoMeta(rconn)
+				if tableExists(rconn, "VerseCommentary") && tableExists(rconn, "VerseCommentaryMap") {
+					// Exact verse
+					if rows, err := rconn.Query(`
+						SELECT vc.Content FROM VerseCommentaryMap vcm
+						JOIN VerseCommentary vc ON vc.VerseCommentaryId = vcm.VerseCommentaryId
+						WHERE vcm.BibleVerseId = ?
+						ORDER BY vc.VerseCommentaryId ASC`, targetVid); err == nil {
+						for rows.Next() {
+							var blob []byte
+							if err := rows.Scan(&blob); err == nil {
+								_, h := DecodeContentBlob(blob, rmeta.LangIdx, rmeta.Symbol, rmeta.Year, rmeta.IssueTag)
+								rsgVerse = append(rsgVerse, RsgEntry{
+									Verse: verseNum,
+									Label: fmt.Sprintf("%d:%d", chapterNum, verseNum),
+									HTML:  h,
+								})
+							}
+						}
+						rows.Close()
+					}
+					// Whole chapter
+					if rows, err := rconn.Query(`
+						SELECT vcm.BibleVerseId, vc.Content FROM VerseCommentaryMap vcm
+						JOIN VerseCommentary vc ON vc.VerseCommentaryId = vcm.VerseCommentaryId
+						WHERE vcm.BibleVerseId BETWEEN ? AND ?
+						ORDER BY vcm.BibleVerseId ASC, vc.VerseCommentaryId ASC`, firstVid, lastVid); err == nil {
+						for rows.Next() {
+							var vid int
+							var blob []byte
+							if err := rows.Scan(&vid, &blob); err == nil {
+								_, h := DecodeContentBlob(blob, rmeta.LangIdx, rmeta.Symbol, rmeta.Year, rmeta.IssueTag)
+								vn := vidToVnum[vid]
+								lbl := strconv.Itoa(chapterNum)
+								if vn > 0 {
+									lbl = fmt.Sprintf("%d:%d", chapterNum, vn)
+								}
+								rsgChapter = append(rsgChapter, RsgEntry{
+									Verse: vn,
+									Label: lbl,
+									HTML:  h,
+								})
+							}
+						}
+						rows.Close()
+					}
+				}
+			}
+		}
+	}
+
+	return &BibleVerseStudyData{
+		Book:              bookNum,
+		Chapter:           chapterNum,
+		Verse:             verseNum,
+		BibleVerseID:      targetVid,
+		BookTitle:         bookName,
+		Reference:         fmt.Sprintf("%s %d:%d", bookName, chapterNum, verseNum),
+		VerseHTML:         verseHTML,
+		StudyNotes:        studyNotes,
+		Footnotes:         footnotes,
+		ParallelRefs:      parallelRefs,
+		RsgVerseEntries:   rsgVerse,
+		RsgChapterEntries: rsgChapter,
 	}, nil
 }
 
@@ -1076,4 +1633,378 @@ func nullIntPtr(n sql.NullInt64) *int {
 	}
 	v := int(n.Int64)
 	return &v
+}
+
+// ==================== Meeting / Document Multimedia & Yeartext ====================
+
+// DocumentImageItem represents an image embedded in or linked to a JWPUB document.
+type DocumentImageItem struct {
+	ID           string `json:"id"`
+	MultimediaID int    `json:"multimedia_id,omitempty"`
+	FilePath     string `json:"file_path"`
+	URL          string `json:"url"`
+	Label        string `json:"label"`
+	Caption      string `json:"caption"`
+	Width        int    `json:"width,omitempty"`
+	Height       int    `json:"height,omitempty"`
+	CategoryType int    `json:"category_type,omitempty"`
+}
+
+// DocumentMediaRef represents a video, audio, or song referenced by a JWPUB document.
+type DocumentMediaRef struct {
+	KeySymbol      string `json:"key_symbol,omitempty"`
+	IssueTagNumber int    `json:"issue_tag,omitempty"`
+	Track          int    `json:"track,omitempty"`
+	MepsDocumentID int    `json:"meps_document_id,omitempty"`
+	Lank           string `json:"lank,omitempty"`
+	MimeType       string `json:"mime_type,omitempty"`
+	Label          string `json:"label,omitempty"`
+	Caption        string `json:"caption,omitempty"`
+	IsSong         bool   `json:"is_song"`
+	SongNumber     int    `json:"song_number,omitempty"`
+	SourceHref     string `json:"source_href,omitempty"`
+}
+
+// DocumentMediaResult bundles all images and media references for a JWPUB document.
+type DocumentMediaResult struct {
+	DocumentID int                 `json:"document_id"`
+	Title      string              `json:"title"`
+	Images     []DocumentImageItem `json:"images"`
+	MediaRefs  []DocumentMediaRef  `json:"media_refs"`
+}
+
+var (
+	htmlImgRe      = regexp.MustCompile(`(?is)<img[^>]+src="([^"]+)"[^>]*>`)
+	htmlAltRe      = regexp.MustCompile(`(?is)\balt="([^"]*)"`)
+	htmlDataVidRe  = regexp.MustCompile(`(?is)data-video="([^"]+)"`)
+	htmlFinderRe   = regexp.MustCompile(`(?is)(?:https?://)?(?:www\.)?jw\.org/finder\?([^"'\s<>]+)`)
+	htmlSongHrefRe = regexp.MustCompile(`(?i)jwpub://p/[^:/]+:(11020168\d\d|11020169\d\d)(?:/[^"'\s<>]*)?`)
+	yeartextPRe    = regexp.MustCompile(`(?is)<p[^>]*class="[^"]*\bsn\b[^"]*"[^>]*>(.*?)</p>`)
+	yeartextCiteRe = regexp.MustCompile(`(?is)<a[^>]*href="jwpub://b/[^"]+"[^>]*>(.*?)</a>`)
+	htmlStripTagRe = regexp.MustCompile(`(?s)<[^>]+>`)
+)
+
+// GetDocumentMediaAssets extracts all images (from DocumentMultimedia + HTML) and all
+// referenced videos/songs/audio from a JWPUB document in meeting order.
+func GetDocumentMediaAssets(dbPath string, docID int, mediaURLPrefix string) (*DocumentMediaResult, error) {
+	conn, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+
+	var docTitle string
+	_ = conn.QueryRow(`SELECT COALESCE(Title, '') FROM Document WHERE DocumentId = ? LIMIT 1`, docID).Scan(&docTitle)
+
+	res := &DocumentMediaResult{
+		DocumentID: docID,
+		Title:      docTitle,
+		Images:     []DocumentImageItem{},
+		MediaRefs:  []DocumentMediaRef{},
+	}
+
+	prefix := strings.TrimRight(mediaURLPrefix, "/")
+	seenImg := map[string]bool{}
+	seenRef := map[string]bool{}
+
+	addRef := func(ref DocumentMediaRef) {
+		key := fmt.Sprintf("%s|%d|%d|%d|%s",
+			strings.ToLower(strings.TrimSpace(ref.KeySymbol)),
+			ref.IssueTagNumber, ref.Track, ref.MepsDocumentID, strings.ToLower(strings.TrimSpace(ref.Lank)))
+		if key == "|0|0|0|" || seenRef[key] {
+			return
+		}
+		seenRef[key] = true
+		res.MediaRefs = append(res.MediaRefs, ref)
+	}
+
+	// 1. Read structured DocumentMultimedia + Multimedia rows
+	dmCols := tableColumns(conn, "DocumentMultimedia")
+	mmCols := tableColumns(conn, "Multimedia")
+	if len(dmCols) > 0 && len(mmCols) > 0 {
+		selCol := func(col, def string) string {
+			if mmCols[col] {
+				return fmt.Sprintf("COALESCE(m.%s, %s)", col, def)
+			}
+			return def
+		}
+		q := fmt.Sprintf(`
+			SELECT m.MultimediaId,
+			       %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
+			FROM DocumentMultimedia dm
+			JOIN Multimedia m ON m.MultimediaId = dm.MultimediaId
+			WHERE dm.DocumentId = ?
+			ORDER BY dm.DocumentMultimediaId ASC`,
+			selCol("MajorType", "0"),
+			selCol("MinorType", "0"),
+			selCol("MimeType", "''"),
+			selCol("FilePath", "''"),
+			selCol("Label", "''"),
+			selCol("Caption", "''"),
+			selCol("Width", "0"),
+			selCol("Height", "0"),
+			selCol("CategoryType", "0"),
+			selCol("KeySymbol", "''"),
+			selCol("Track", "0"),
+			selCol("IssueTagNumber", "0"),
+		)
+		var hasMepsDoc bool = mmCols["MepsDocumentId"]
+		if hasMepsDoc {
+			q = strings.Replace(q, "FROM DocumentMultimedia dm", ", COALESCE(m.MepsDocumentId, 0) FROM DocumentMultimedia dm", 1)
+		}
+
+		var rawImages []DocumentImageItem
+		if rows, qerr := conn.Query(q, docID); qerr == nil {
+			for rows.Next() {
+				var mmID, majorType, minorType, width, height, catType, track, issueTag, mepsDocID int
+				var mimeType, filePath, label, caption, keySym string
+				var scanErr error
+				if hasMepsDoc {
+					scanErr = rows.Scan(&mmID, &majorType, &minorType, &mimeType, &filePath, &label, &caption, &width, &height, &catType, &keySym, &track, &issueTag, &mepsDocID)
+				} else {
+					scanErr = rows.Scan(&mmID, &majorType, &minorType, &mimeType, &filePath, &label, &caption, &width, &height, &catType, &keySym, &track, &issueTag)
+				}
+				if scanErr != nil {
+					continue
+				}
+				mimeLower := strings.ToLower(mimeType)
+				isImg := majorType == 1 || strings.HasPrefix(mimeLower, "image/")
+				isMedia := majorType == 2 || majorType == 3 || strings.HasPrefix(mimeLower, "video/") || strings.HasPrefix(mimeLower, "audio/")
+
+				if isImg && filePath != "" {
+					cleanPath := strings.TrimLeft(filepath.ToSlash(filePath), "/")
+					rawImages = append(rawImages, DocumentImageItem{
+						ID:           fmt.Sprintf("mm-%d", mmID),
+						MultimediaID: mmID,
+						FilePath:     cleanPath,
+						URL:          prefix + "/" + cleanPath,
+						Label:        strings.TrimSpace(label),
+						Caption:      strings.TrimSpace(caption),
+						Width:        width,
+						Height:       height,
+						CategoryType: catType,
+					})
+				} else if isMedia || keySym != "" {
+					ksLower := strings.ToLower(strings.TrimSpace(keySym))
+					isSong := ksLower == "sjjm" || ksLower == "sjj" || ksLower == "sjjc" || ksLower == "sjji"
+					songNum := 0
+					if isSong && track > 0 {
+						songNum = track
+					}
+					addRef(DocumentMediaRef{
+						KeySymbol:      strings.TrimSpace(keySym),
+						IssueTagNumber: issueTag,
+						Track:          track,
+						MepsDocumentID: mepsDocID,
+						MimeType:       mimeType,
+						Label:          strings.TrimSpace(label),
+						Caption:        strings.TrimSpace(caption),
+						IsSong:         isSong,
+						SongNumber:     songNum,
+					})
+				}
+			}
+			rows.Close()
+		}
+
+		// Filter out CategoryType==9 square TOC thumbnails if full content images exist
+		hasFullContent := false
+		for _, img := range rawImages {
+			if img.CategoryType != 9 && img.CategoryType != 15 {
+				hasFullContent = true
+				break
+			}
+		}
+		for _, img := range rawImages {
+			if hasFullContent && (img.CategoryType == 9 || img.CategoryType == 15) {
+				continue
+			}
+			if seenImg[img.FilePath] {
+				continue
+			}
+			seenImg[img.FilePath] = true
+			res.Images = append(res.Images, img)
+		}
+	}
+
+	// 2. Scan decoded document HTML for any supplemental images, data-video, finder links, or songs
+	if doc, derr := GetDocument(dbPath, docID, mediaURLPrefix); derr == nil && doc.HTML != "" {
+		if res.Title == "" {
+			res.Title = doc.Title
+		}
+		for i, m := range htmlImgRe.FindAllStringSubmatch(doc.HTML, -1) {
+			src := strings.TrimSpace(html.UnescapeString(m[1]))
+			if src == "" {
+				continue
+			}
+			rel := strings.TrimPrefix(src, prefix+"/")
+			rel = strings.TrimLeft(rel, "/")
+			if seenImg[rel] || seenImg[src] {
+				continue
+			}
+			seenImg[rel] = true
+			seenImg[src] = true
+			alt := ""
+			if am := htmlAltRe.FindStringSubmatch(m[0]); len(am) >= 2 {
+				alt = strings.TrimSpace(html.UnescapeString(am[1]))
+			}
+			res.Images = append(res.Images, DocumentImageItem{
+				ID:       fmt.Sprintf("html-img-%d", i+1),
+				FilePath: rel,
+				URL:      src,
+				Label:    alt,
+			})
+		}
+
+		// data-video="webpubvid://?pub=...&issue=...&track=...&docid=..."
+		for _, m := range htmlDataVidRe.FindAllStringSubmatch(doc.HTML, -1) {
+			raw := html.UnescapeString(m[1])
+			u, uerr := url.Parse(raw)
+			if uerr != nil {
+				continue
+			}
+			q := u.Query()
+			pub := strings.TrimSpace(q.Get("pub"))
+			issue, _ := strconv.Atoi(strings.TrimSpace(q.Get("issue")))
+			track, _ := strconv.Atoi(strings.TrimSpace(q.Get("track")))
+			did, _ := strconv.Atoi(strings.TrimSpace(q.Get("docid")))
+			lank := strings.TrimSpace(q.Get("lank"))
+			if pub != "" || did > 0 || lank != "" {
+				ksLower := strings.ToLower(pub)
+				isSong := ksLower == "sjjm" || ksLower == "sjj"
+				songNum := 0
+				if isSong {
+					songNum = track
+				}
+				addRef(DocumentMediaRef{
+					KeySymbol:      pub,
+					IssueTagNumber: issue,
+					Track:          track,
+					MepsDocumentID: did,
+					Lank:           lank,
+					MimeType:       "video/mp4",
+					IsSong:         isSong,
+					SongNumber:     songNum,
+					SourceHref:     raw,
+				})
+			}
+		}
+
+		// jw.org/finder?lank=...
+		for _, m := range htmlFinderRe.FindAllStringSubmatch(doc.HTML, -1) {
+			qStr := html.UnescapeString(m[1])
+			q, qerr := url.ParseQuery(qStr)
+			if qerr != nil {
+				continue
+			}
+			lank := strings.TrimSpace(q.Get("lank"))
+			if lank != "" && (strings.Contains(strings.ToUpper(lank), "VIDEO") || strings.Contains(strings.ToUpper(lank), "AUDIO") || strings.HasPrefix(strings.ToLower(lank), "pub-")) {
+				// Avoid adding a duplicate if we already parsed this lank's pub+track via DocumentMultimedia/data-video
+				alreadyMatched := false
+				if strings.HasPrefix(strings.ToLower(lank), "pub-") {
+					parts := strings.Split(strings.TrimPrefix(lank, "pub-"), "_")
+					if len(parts) >= 2 {
+						pSym := strings.ToLower(parts[0])
+						for _, ex := range res.MediaRefs {
+							if strings.ToLower(ex.KeySymbol) == pSym {
+								alreadyMatched = true
+								break
+							}
+						}
+					}
+				}
+				if !alreadyMatched {
+					addRef(DocumentMediaRef{
+						Lank:       lank,
+						MimeType:   "video/mp4",
+						SourceHref: "https://www.jw.org/finder?" + qStr,
+					})
+				}
+			}
+		}
+
+		// Song links: jwpub://p/<lang>:11020168XX/ (songs 1..161+)
+		for _, m := range htmlSongHrefRe.FindAllStringSubmatch(doc.HTML, -1) {
+			idNum, _ := strconv.Atoi(m[1])
+			songNum := idNum - 1102016800
+			if songNum >= 1 && songNum <= 200 {
+				addRef(DocumentMediaRef{
+					KeySymbol:  "sjjm",
+					Track:      songNum,
+					MimeType:   "video/mp4",
+					IsSong:     true,
+					SongNumber: songNum,
+					SourceHref: m[0],
+				})
+			}
+		}
+	}
+
+	return res, nil
+}
+
+// ExtractYeartextFromES parses the current year's Yeartext quote and Bible citation
+// from the title/intro document of `es{YY}` ("Examining the Scriptures Daily").
+func ExtractYeartextFromES(dbPath string) (string, string, error) {
+	toc, err := GetTOC(dbPath)
+	if err != nil {
+		return "", "", err
+	}
+	candidates := []int{1, 0, 2}
+	if toc.DefaultDocID != nil {
+		candidates = append([]int{*toc.DefaultDocID}, candidates...)
+	}
+	for _, it := range toc.Items {
+		if it.DocumentID != nil {
+			candidates = append(candidates, *it.DocumentID)
+		}
+		if len(candidates) >= 8 {
+			break
+		}
+	}
+
+	seen := map[int]bool{}
+	for _, docID := range candidates {
+		if seen[docID] {
+			continue
+		}
+		seen[docID] = true
+		doc, derr := GetDocument(dbPath, docID, "")
+		if derr != nil || doc.HTML == "" {
+			continue
+		}
+		pm := yeartextPRe.FindStringSubmatch(doc.HTML)
+		if len(pm) < 2 {
+			continue
+		}
+		inner := pm[1]
+		citation := ""
+		if cm := yeartextCiteRe.FindStringSubmatch(inner); len(cm) >= 2 {
+			citation = cleanYeartextSpaces(html.UnescapeString(htmlStripTagRe.ReplaceAllString(cm[1], "")))
+			inner = strings.Replace(inner, cm[0], "", 1)
+		}
+		plain := cleanYeartextSpaces(html.UnescapeString(htmlStripTagRe.ReplaceAllString(inner, "")))
+		// Strip leading label like "Yeartext ", "Годовой текст ", "Texto del año ", etc.
+		if idx := strings.IndexAny(plain, "“«\"„"); idx >= 0 {
+			plain = strings.TrimSpace(plain[idx:])
+		}
+		// Strip trailing em-dash / parentheses left behind after removing citation link
+		plain = strings.TrimRight(plain, " \t\r\n—–-().")
+		// Keep closing quote if present
+		if strings.HasPrefix(plain, "“") && !strings.HasSuffix(plain, "”") {
+			plain += "”"
+		} else if strings.HasPrefix(plain, "«") && !strings.HasSuffix(plain, "»") {
+			plain += "»"
+		}
+		if plain != "" {
+			return plain, citation, nil
+		}
+	}
+	return "", "", errors.New("yeartext not found in es publication")
+}
+
+func cleanYeartextSpaces(s string) string {
+	s = strings.ReplaceAll(s, "\u200b", "")
+	s = strings.ReplaceAll(s, "\u00a0", " ")
+	return strings.TrimSpace(strings.Join(strings.Fields(s), " "))
 }

@@ -308,6 +308,9 @@
     state.mediaNav.audio = [{ key: "Audio", name: t("media_audio_root") }];
 
     applyTranslations();
+    window.dispatchEvent(new CustomEvent("jw:language-changed", {
+      detail: { pubLang: state.pubLang, uiLang: state.uiLang },
+    }));
     await loadPublications();
 
     const bibleReaderVisible = !document.getElementById("view-bible-reader").classList.contains("hidden");
@@ -1993,6 +1996,9 @@
 
       // Asynchronously check MP3 audio for this document
       loadDocumentAudio(state.activePub.id, doc.document_id, state.activePub.title);
+      window.dispatchEvent(new CustomEvent("jw:document-opened", {
+        detail: { pub: state.activePub, doc },
+      }));
     } catch (err) {
       showToast(`Error loading article: ${err.message}`, true);
     }
@@ -3354,6 +3360,17 @@
     } catch (_) {}
     await loadSettings();
     await loadLanguages();
+    window.JW_APP_BRIDGE = {
+      t,
+      showToast,
+      getActivePub: () => state.activePub,
+      getActiveDoc: () => state.activeDoc,
+      getPubLang: () => state.pubLang,
+      getUILang: () => state.uiLang,
+    };
+    window.dispatchEvent(new CustomEvent("jw:language-changed", {
+      detail: { pubLang: state.pubLang, uiLang: state.uiLang },
+    }));
     await loadPublications();
     switchSection("home");
   })();

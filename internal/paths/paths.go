@@ -83,6 +83,12 @@ func Resolve() AppPaths {
 }
 
 func resolveDataDir(baseDir string) string {
+	if custom := strings.TrimSpace(os.Getenv("JW_READER_DATA_DIR")); custom != "" {
+		if abs, err := filepath.Abs(custom); err == nil {
+			_ = os.MkdirAll(abs, 0o755)
+			return abs
+		}
+	}
 	slashBase := filepath.ToSlash(baseDir)
 	homeDir, _ := os.UserHomeDir()
 

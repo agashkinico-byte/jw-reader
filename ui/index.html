@@ -23,6 +23,11 @@
     </nav>
 
     <div class="topbar-actions">
+      <button id="btn-topbar-projector" class="projector-top-btn" title="Second Display / Projector">
+        <span class="proj-dot" id="topbar-proj-dot"></span>
+        <span>🖥</span>
+        <span id="topbar-proj-label">Projector</span>
+      </button>
       <select id="topbar-lang-select" class="topbar-lang-select" title="Publications & UI Language" aria-label="Language"></select>
       <button id="btn-add-jwpub" class="add-btn" title="Import .jwpub file from disk">
         <span class="add-btn-plus">＋</span>
@@ -244,6 +249,8 @@
             <h1 id="meetings-week-title">Current Week...</h1>
           </div>
           <div class="meetings-week-nav">
+            <button id="btn-meetings-songs" class="tool-btn">🎵 Songs</button>
+            <button id="btn-meetings-projector" class="tool-btn">🖥 2nd Display</button>
             <button id="btn-week-prev" class="tool-btn" data-i18n="btn_prev_week">← Prev Week</button>
             <button id="btn-week-today" class="tool-btn" data-i18n="btn_this_week">This Week</button>
             <button id="btn-week-next" class="tool-btn" data-i18n="btn_next_week">Next Week →</button>
@@ -309,6 +316,10 @@
             <button id="btn-toggle-toc" class="tool-btn" data-i18n="reader_toc">☰ Contents</button>
             <div id="reader-breadcrumb" class="reader-breadcrumb"></div>
             <span id="answer-save-status" class="answer-save-status hidden" data-i18n="answer_saved">✓ Saved</span>
+            <button id="btn-meeting-media" class="tool-btn tool-btn-media" title="Meeting Multimedia & Second Display">
+              🎬 <span id="btn-meeting-media-label">Multimedia</span>
+              <span id="meeting-media-count" class="mm-badge hidden">0</span>
+            </button>
             <button id="btn-doc-audio" class="tool-btn hidden" data-i18n="reader_audio">🔊 Audio</button>
             <div class="font-controls">
               <button id="btn-font-dec" class="tool-btn" title="Decrease font">A−</button>
@@ -446,9 +457,125 @@
     </div>
   </div>
 
+  <!-- Floating Second-Display Projector Remote Control Dock -->
+  <div id="projector-remote-dock" class="projector-remote-dock hidden">
+    <div class="prd-top">
+      <div class="prd-status-wrap">
+        <span class="proj-dot online" id="prd-dot"></span>
+        <span id="prd-mode-label" class="prd-mode-label">Second Display: Yeartext</span>
+      </div>
+      <div class="prd-actions">
+        <button id="prd-btn-hide" class="prd-btn" title="Return to Yeartext">✕ Hide Media</button>
+        <button id="prd-btn-blackout" class="prd-btn prd-btn-dark" title="Black Screen">⬛ Black</button>
+        <button id="prd-btn-open-panel" class="prd-btn" title="Open Multimedia Panel">🎬</button>
+      </div>
+    </div>
+    <div id="prd-playback-row" class="prd-playback-row hidden">
+      <button id="prd-btn-playpause" class="prd-icon-btn" title="Play / Pause">⏸</button>
+      <span id="prd-time-cur" class="prd-time">0:00</span>
+      <input type="range" id="prd-seek" class="prd-seek" min="0" max="100" step="0.5" value="0" />
+      <span id="prd-time-dur" class="prd-time">0:00</span>
+      <button id="prd-btn-mute" class="prd-icon-btn" title="Mute / Unmute">🔊</button>
+      <input type="range" id="prd-volume" class="prd-volume" min="0" max="1" step="0.05" value="1" />
+    </div>
+  </div>
+
+  <!-- Meeting Multimedia, Other Songs & Second-Display Control Modal -->
+  <div id="meeting-media-modal" class="modal-backdrop hidden">
+    <div class="mm-modal-card">
+      <div class="mm-modal-header">
+        <div class="mm-title-block">
+          <h2 id="mm-modal-title">Meeting Multimedia</h2>
+          <span id="mm-modal-subtitle" class="mm-subtitle"></span>
+        </div>
+        <div class="mm-header-controls">
+          <button id="btn-mm-open-projector" class="btn-primary mm-btn-sm">🖥 Open 2nd Display</button>
+          <button id="btn-mm-hide-media" class="btn-secondary mm-btn-sm">✕ Hide Media</button>
+          <button id="btn-mm-blackout" class="btn-secondary mm-btn-sm mm-btn-black">⬛ Black Screen</button>
+          <button id="btn-mm-yeartext-toggle" class="btn-secondary mm-btn-sm">📜 Yeartext</button>
+          <button id="btn-close-mm-modal" class="icon-btn-sm">✕</button>
+        </div>
+      </div>
+
+      <!-- Collapsible Yeartext Editor Bar -->
+      <div id="mm-yeartext-bar" class="mm-yeartext-bar hidden">
+        <div class="mm-yt-grid">
+          <label class="mm-yt-field mm-yt-wide">
+            <span id="mm-yt-lbl-text">Yeartext Scripture</span>
+            <input type="text" id="mm-yt-text-input" placeholder="Yeartext quote..." />
+          </label>
+          <label class="mm-yt-field">
+            <span id="mm-yt-lbl-cite">Reference</span>
+            <input type="text" id="mm-yt-cite-input" placeholder="Matthew 5:3" />
+          </label>
+          <label class="mm-yt-field mm-yt-size-field">
+            <span id="mm-yt-lbl-size">Font Size: <strong id="mm-yt-size-val">54px</strong></span>
+            <input type="range" id="mm-yt-size-slider" min="28" max="96" step="2" value="54" />
+          </label>
+        </div>
+        <div class="mm-yt-actions">
+          <span id="mm-yt-source-hint" class="mm-subtitle"></span>
+          <div style="display:flex;gap:8px;">
+            <button id="btn-mm-yt-reset" class="btn-secondary mm-btn-sm">↺ Auto (es)</button>
+            <button id="btn-mm-yt-save" class="btn-primary mm-btn-sm">✓ Save & Apply</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Toolbar: Switch between Meeting Media & Other Songs + Download All -->
+      <div class="mm-subtoolbar">
+        <div class="mm-mode-tabs">
+          <button id="btn-mm-tab-article" class="sub-tab active">🎬 Meeting Media</button>
+          <button id="btn-mm-tab-songs" class="sub-tab">🎵 Other Songs (sjj)</button>
+        </div>
+        <div id="mm-download-all-wrap" class="mm-dl-all-wrap">
+          <div id="mm-dl-progress-wrap" class="mm-dl-progress hidden">
+            <span id="mm-dl-progress-text">Downloading 0/0...</span>
+            <div class="mm-dl-bar"><div id="mm-dl-bar-fill" class="mm-dl-bar-fill"></div></div>
+          </div>
+          <button id="btn-mm-download-all" class="btn-success mm-btn-sm">⬇ Download All Meeting Media</button>
+        </div>
+      </div>
+
+      <!-- Body -->
+      <div class="mm-modal-body">
+        <!-- Pane A: Current Article / Meeting Media -->
+        <div id="mm-pane-article">
+          <div id="mm-article-loading" class="loading-box hidden">Loading meeting media...</div>
+
+          <div id="mm-videos-section" class="mm-section">
+            <h3 id="mm-videos-heading" class="mm-section-title">🎬 Videos & Songs</h3>
+            <div id="mm-videos-grid" class="mm-media-grid"></div>
+          </div>
+
+          <div id="mm-images-section" class="mm-section">
+            <h3 id="mm-images-heading" class="mm-section-title">🖼 Images</h3>
+            <div id="mm-images-grid" class="mm-images-grid"></div>
+          </div>
+        </div>
+
+        <!-- Pane B: Other Songs ("Sing Out Joyfully" 1–161+) -->
+        <div id="mm-pane-songs" class="hidden">
+          <div class="mm-songs-controls">
+            <input type="search" id="mm-song-search" class="search-input" placeholder="Song number (1–161) or title..." />
+            <div class="mm-song-format-pills" id="mm-song-format-pills">
+              <button class="sub-tab active" data-song-fmt="video">🎬 Video with Lyrics</button>
+              <button class="sub-tab" data-song-fmt="instrumental">🎹 Instrumental</button>
+              <button class="sub-tab" data-song-fmt="vocal">🎤 Vocal</button>
+            </div>
+          </div>
+          <div id="mm-songs-grid" class="mm-songs-grid">
+            <div class="loading-box">Loading songs...</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div id="toast-container" class="toast-container"></div>
 
   <script src="/static/i18n.js"></script>
   <script src="/static/app.js"></script>
+  <script src="/static/meeting_media.js"></script>
 </body>
 </html>
