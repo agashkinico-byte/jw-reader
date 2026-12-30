@@ -45,42 +45,25 @@ jobs:
           if-no-files-found: error
 
   build-macos-sierra:
-    name: Build macOS Sierra / Intel Bundle (ZIP)
-    runs-on: ubuntu-latest
+    name: Build macOS Sierra Intel DMG (.app + Embedded Python)
+    runs-on: macos-15-intel
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Assemble JW_Reader_macOS_Sierra_Intel bundle
+      - name: Build self-contained JW_Reader.app and JW_Reader_macOS_Sierra.dmg
         shell: bash
         run: |
-          set -e
-          STAGE="stage_macos/JW_Reader_macOS_Sierra_Intel"
-          mkdir -p "$STAGE" dist
+          sed -i '' 's/\r$//' build_macos_sierra.sh || true
+          chmod +x build_macos_sierra.sh
+          ./build_macos_sierra.sh
 
-          cp main.py requirements.txt Start_JW_Reader.command README_MACOS_SIERRA.txt "$STAGE/"
-          cp -r core ui "$STAGE/"
-          find "$STAGE" -type d -name "__pycache__" -exec rm -rf {} +
-
-          # Ensure Unix LF line endings and executable bit (+x) on Start_JW_Reader.command
-          sed -i 's/\r$//' "$STAGE/Start_JW_Reader.command"
-          chmod +x "$STAGE/Start_JW_Reader.command"
-
-          # Bundle official offline Python 3.9.13 installer (supports macOS 10.9+ incl. Sierra 10.12)
-          curl -fSL -o "$STAGE/python-3.9.13-macos11.pkg" \
-            "https://www.python.org/ftp/python/3.9.13/python-3.9.13-macos11.pkg"
-
-          # Pack ZIP preserving Unix +x permissions
-          (cd stage_macos && zip -r "../dist/JW_Reader_macOS_Sierra_Intel.zip" "JW_Reader_macOS_Sierra_Intel")
-          ls -lh dist/JW_Reader_macOS_Sierra_Intel.zip
-          unzip -Z -1 dist/JW_Reader_macOS_Sierra_Intel.zip | head -n 25
-
-      - name: Upload macOS Sierra Intel ZIP artifact
+      - name: Upload macOS Sierra Intel DMG artifact
         uses: actions/upload-artifact@v4
         with:
-          name: JW_Reader_macOS_Sierra_Intel
-          path: dist/JW_Reader_macOS_Sierra_Intel.zip
+          name: JW_Reader_macOS_Sierra
+          path: dist/JW_Reader_macOS_Sierra.dmg
           if-no-files-found: error
 
   build:

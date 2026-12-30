@@ -40,11 +40,19 @@ def _is_writable_dir(target: Path) -> bool:
 
 
 def _resolve_data_dir() -> Path:
+    # Inside a macOS .app bundle (e.g. /Applications/JW_Reader.app/Contents/Resources/app),
+    # ALWAYS store user data in ~/Library/Application Support/JW_Reader/library so the .app
+    # stays immutable (preserving codesign) and works without admin rights in /Applications.
+    if sys.platform == "darwin" and ".app/Contents/" in APP_BASE_DIR.as_posix():
+        mac_app_support = Path.home() / "Library" / "Application Support" / "JW_Reader" / "library"
+        mac_app_support.mkdir(parents=True, exist_ok=True)
+        return mac_app_support
+
     portable_dir = APP_BASE_DIR / "library"
     if _is_writable_dir(portable_dir):
         return portable_dir
 
-    # Fallback when running from a read-only directory (e.g., macOS .app / DMG / /Applications)
+    # Fallback when running from a read-only directory (e.g., macOS DMG / /Applications)
     if sys.platform == "darwin":
         fallback = Path.home() / "Library" / "Application Support" / "JW_Reader" / "library"
     elif sys.platform.startswith("win"):

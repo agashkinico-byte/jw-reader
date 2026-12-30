@@ -5,8 +5,10 @@ __pycache__/
 library/
 dist/
 dist_portable/
+dist_sierra/
 build/
 *.spec
 *.jwpub
+*.dmg
 JW_Reader_Portable_Windows.zip
 .DS_Store
