@@ -143,12 +143,22 @@ func (s *Server) registerRoutes() {
 	// Universal jwpub:// Link Resolver
 	s.mux.HandleFunc("GET /api/links/resolve", s.handleResolveLink)
 
-	// Personal Study: Tags & Highlights
+	// Personal Study: Tags, Highlights & Playlists
 	s.mux.HandleFunc("GET /api/tags", s.handleListTags)
 	s.mux.HandleFunc("GET /api/highlights", s.handleListHighlights)
 	s.mux.HandleFunc("POST /api/highlights", s.handleCreateHighlight)
 	s.mux.HandleFunc("PATCH /api/highlights/{highlight_id}", s.handleUpdateHighlight)
 	s.mux.HandleFunc("DELETE /api/highlights/{highlight_id}", s.handleDeleteHighlight)
+
+	s.mux.HandleFunc("GET /api/playlists", s.handleListPlaylists)
+	s.mux.HandleFunc("POST /api/playlists", s.handleCreatePlaylist)
+	s.mux.HandleFunc("GET /api/playlists/{playlist_id}", s.handleGetPlaylist)
+	s.mux.HandleFunc("PATCH /api/playlists/{playlist_id}", s.handleUpdatePlaylist)
+	s.mux.HandleFunc("DELETE /api/playlists/{playlist_id}", s.handleDeletePlaylist)
+	s.mux.HandleFunc("POST /api/playlists/{playlist_id}/items", s.handleAddPlaylistItem)
+	s.mux.HandleFunc("POST /api/playlists/{playlist_id}/upload", s.handleUploadPlaylistMedia)
+	s.mux.HandleFunc("POST /api/playlists/{playlist_id}/reorder", s.handleReorderPlaylistItems)
+	s.mux.HandleFunc("DELETE /api/playlists/{playlist_id}/items/{item_id}", s.handleDeletePlaylistItem)
 }
 
 // ==================== Helpers ====================
@@ -1077,6 +1087,247 @@ func (s *Server) handleDeleteHighlight(w http.ResponseWriter, r *http.Request) {
 	}
 	if !s.Store.DeleteHighlight(id) {
 		writeError(w, http.StatusNotFound, "highlight not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"deleted": true})
+}
+
+// ==================== Personal Study Playlists ====================
+
+func (s *Server) handleListPlaylists(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.Store.ListPlaylists())
+}
+
+func (s *Server) handleCreatePlaylist(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Title       string `json:"title"`
+		Description string `json:"description"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	pl, err := s.Store.CreatePlaylist(req.Title, req.Description)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, pl)
+}
+
+func (s *Server) handleGetPlaylist(w http.ResponseWriter, r *http.Request) {
+	id, err := pathInt(r, "playlist_id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid playlist_id")
+		return
+	}
+	pl, err := s.Store.GetPlaylist(id)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "playlist not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, pl)
+}
+
+func (s *Server) handleUpdatePlaylist(w http.ResponseWriter, r *http.Request) {
+	id, err := pathInt(r, "playlist_id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid playlist_id")
+		return
+	}
+	var req struct {
+		Title       *string `json:"title"`
+		Description *string `json:"description"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	pl, err := s.Store.UpdatePlaylist(id, req.Title, req.Description)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "playlist not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, pl)
+}
+
+func (s *Server) handleDeletePlaylist(w http.ResponseWriter, r *http.Request) {
+	id, err := pathInt(r, "playlist_id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid playlist_id")
+		return
+	}
+	if !s.Store.DeletePlaylist(id) {
+		writeError(w, http.StatusNotFound, "playlist not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"deleted": true})
+}
+
+func (s *Server) handleAddPlaylistItem(w http.ResponseWriter, r *http.Request) {
+	id, err := pathInt(r, "playlist_id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid playlist_id")
+		return
+	}
+	if _, err := s.Store.GetPlaylist(id); err != nil {
+		writeError(w, http.StatusNotFound, "playlist not found")
+		return
+	}
+	var req db.PlaylistItem
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	req.PlaylistID = id
+	added, err := s.Store.AddPlaylistItem(req)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, added)
+}
+
+func detectPlaylistMediaType(ext string) string {
+	switch strings.ToLower(ext) {
+	case ".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".svg":
+		return "image"
+	case ".mp4", ".webm", ".mov", ".m4v", ".ogv":
+		return "video"
+	case ".mp3", ".m4a", ".wav", ".ogg", ".flac", ".aac":
+		return "audio"
+	default:
+		return ""
+	}
+}
+
+func sanitizeMediaFilename(name string) string {
+	var b strings.Builder
+	for _, r := range name {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '.' || r == '-' || r == '_' {
+			b.WriteRune(r)
+		} else {
+			b.WriteRune('_')
+		}
+	}
+	out := strings.Trim(b.String(), "._")
+	if out == "" {
+		return "media"
+	}
+	return out
+}
+
+func (s *Server) handleUploadPlaylistMedia(w http.ResponseWriter, r *http.Request) {
+	id, err := pathInt(r, "playlist_id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid playlist_id")
+		return
+	}
+	if _, err := s.Store.GetPlaylist(id); err != nil {
+		writeError(w, http.StatusNotFound, "playlist not found")
+		return
+	}
+	rawName, _ := url.QueryUnescape(r.Header.Get("X-Filename"))
+	baseName := filepath.Base(strings.TrimSpace(rawName))
+	if baseName == "" || baseName == "." {
+		writeError(w, http.StatusBadRequest, "missing X-Filename header")
+		return
+	}
+	ext := strings.ToLower(filepath.Ext(baseName))
+	itemType := detectPlaylistMediaType(ext)
+	if itemType == "" {
+		writeError(w, http.StatusBadRequest, "unsupported media type (use JPG/PNG/WEBP/GIF, MP4/WEBM/MOV, or MP3/M4A/WAV)")
+		return
+	}
+
+	_ = os.MkdirAll(s.Paths.PlaylistsDir, 0o755)
+	stem := strings.TrimSuffix(baseName, filepath.Ext(baseName))
+	storedName := fmt.Sprintf("pl%d_%d_%s%s", id, time.Now().UnixNano(), sanitizeMediaFilename(stem), ext)
+	dest := filepath.Join(s.Paths.PlaylistsDir, storedName)
+	part := dest + ".part"
+
+	f, err := os.Create(part)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	n, copyErr := io.Copy(f, r.Body)
+	closeErr := f.Close()
+	if copyErr != nil || closeErr != nil || n == 0 {
+		_ = os.Remove(part)
+		writeError(w, http.StatusBadRequest, "empty or unreadable media file")
+		return
+	}
+	if err := os.Rename(part, dest); err != nil {
+		_ = os.Remove(dest)
+		if err2 := os.Rename(part, dest); err2 != nil {
+			_ = os.Remove(part)
+			writeError(w, http.StatusInternalServerError, err2.Error())
+			return
+		}
+	}
+
+	mediaURL := "/library-files/playlists/" + storedName
+	thumb := ""
+	if itemType == "image" {
+		thumb = mediaURL
+	}
+	added, err := s.Store.AddPlaylistItem(db.PlaylistItem{
+		PlaylistID:   id,
+		ItemType:     itemType,
+		Title:        strings.TrimSpace(stem),
+		Subtitle:     strings.ToUpper(strings.TrimPrefix(ext, ".")),
+		Src:          mediaURL,
+		LocalPath:    dest,
+		ThumbnailURL: thumb,
+		EndAction:    "yeartext",
+	})
+	if err != nil {
+		_ = os.Remove(dest)
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, added)
+}
+
+func (s *Server) handleReorderPlaylistItems(w http.ResponseWriter, r *http.Request) {
+	id, err := pathInt(r, "playlist_id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid playlist_id")
+		return
+	}
+	var req struct {
+		ItemIDs []int `json:"item_ids"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	if err := s.Store.ReorderPlaylistItems(id, req.ItemIDs); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	pl, err := s.Store.GetPlaylist(id)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "playlist not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, pl)
+}
+
+func (s *Server) handleDeletePlaylistItem(w http.ResponseWriter, r *http.Request) {
+	plID, err := pathInt(r, "playlist_id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid playlist_id")
+		return
+	}
+	itemID, err := pathInt(r, "item_id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid item_id")
+		return
+	}
+	if !s.Store.DeletePlaylistItem(plID, itemID) {
+		writeError(w, http.StatusNotFound, "playlist item not found")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"deleted": true})

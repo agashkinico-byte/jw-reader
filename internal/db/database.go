@@ -6,6 +6,7 @@ package db
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -183,6 +184,37 @@ type TagCount struct {
 	Count int    `json:"count"`
 }
 
+// Playlist represents a user-created Personal Study media playlist.
+type Playlist struct {
+	ID            int            `json:"id"`
+	Title         string         `json:"title"`
+	Description   string         `json:"description"`
+	ItemCount     int            `json:"item_count"`
+	CoverURL      string         `json:"cover_url,omitempty"`
+	CreatedAt     string         `json:"created_at"`
+	UpdatedAt     string         `json:"updated_at"`
+	Items         []PlaylistItem `json:"items,omitempty"`
+}
+
+// PlaylistItem represents a single song, video, photo, or audio item in a playlist.
+type PlaylistItem struct {
+	ID                int    `json:"id"`
+	PlaylistID        int    `json:"playlist_id"`
+	Position          int    `json:"position"`
+	ItemType          string `json:"item_type"` // "song" | "video" | "image" | "audio"
+	Title             string `json:"title"`
+	Subtitle          string `json:"subtitle"`
+	Src               string `json:"src"`
+	LocalPath         string `json:"local_path,omitempty"`
+	ThumbnailURL      string `json:"thumbnail_url,omitempty"`
+	SubtitlesURL      string `json:"subtitles_url,omitempty"`
+	DurationFormatted string `json:"duration_formatted,omitempty"`
+	SongNumber        int    `json:"song_number,omitempty"`
+	SongFormat        string `json:"song_format,omitempty"`
+	EndAction         string `json:"end_action"` // "yeartext" | "next" | "pause"
+	CreatedAt         string `json:"created_at"`
+}
+
 // Store encapsulates the SQLite connection and library directory root.
 type Store struct {
 	DB          *sql.DB
@@ -308,6 +340,36 @@ CREATE TABLE IF NOT EXISTS downloaded_audio (
 	langwritten TEXT NOT NULL DEFAULT 'E',
 	downloaded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS playlists (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	title TEXT NOT NULL,
+	description TEXT DEFAULT '',
+	created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+	updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS playlist_items (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	playlist_id INTEGER NOT NULL,
+	position INTEGER NOT NULL DEFAULT 0,
+	item_type TEXT NOT NULL,
+	title TEXT NOT NULL,
+	subtitle TEXT DEFAULT '',
+	src TEXT NOT NULL,
+	local_path TEXT DEFAULT '',
+	thumbnail_url TEXT DEFAULT '',
+	subtitles_url TEXT DEFAULT '',
+	duration_formatted TEXT DEFAULT '',
+	song_number INTEGER DEFAULT 0,
+	song_format TEXT DEFAULT '',
+	end_action TEXT DEFAULT 'yeartext',
+	created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+	FOREIGN KEY (playlist_id) REFERENCES playlists(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_playlist_items_pos
+	ON playlist_items(playlist_id, position ASC, id ASC);
 
 CREATE TABLE IF NOT EXISTS audio_tracks (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1421,6 +1483,221 @@ func (s *Store) DeleteHighlight(id int) bool {
 	}
 	n, _ := res.RowsAffected()
 	return n > 0
+}
+
+// ==================== Personal Study Playlists ====================
+
+func (s *Store) ListPlaylists() []Playlist {
+	rows, err := s.DB.Query(`
+		SELECT p.id, p.title, COALESCE(p.description,''), p.created_at, p.updated_at,
+		       COUNT(pi.id) AS item_count,
+		       COALESCE((SELECT CASE WHEN thumbnail_url != '' THEN thumbnail_url WHEN item_type = 'image' THEN src ELSE '' END
+		                 FROM playlist_items WHERE playlist_id = p.id ORDER BY position ASC, id ASC LIMIT 1), '') AS cover_url
+		FROM playlists p
+		LEFT JOIN playlist_items pi ON pi.playlist_id = p.id
+		GROUP BY p.id
+		ORDER BY p.updated_at DESC, p.id DESC`)
+	if err != nil {
+		return []Playlist{}
+	}
+	defer rows.Close()
+	out := []Playlist{}
+	for rows.Next() {
+		var pl Playlist
+		if err := rows.Scan(&pl.ID, &pl.Title, &pl.Description, &pl.CreatedAt, &pl.UpdatedAt, &pl.ItemCount, &pl.CoverURL); err == nil {
+			out = append(out, pl)
+		}
+	}
+	return out
+}
+
+func (s *Store) GetPlaylist(id int) (*Playlist, error) {
+	var pl Playlist
+	err := s.DB.QueryRow(
+		`SELECT id, title, COALESCE(description,''), created_at, updated_at FROM playlists WHERE id = ?`, id,
+	).Scan(&pl.ID, &pl.Title, &pl.Description, &pl.CreatedAt, &pl.UpdatedAt)
+	if err != nil {
+		return nil, err
+	}
+	pl.Items = s.ListPlaylistItems(id)
+	pl.ItemCount = len(pl.Items)
+	for _, it := range pl.Items {
+		if it.ThumbnailURL != "" {
+			pl.CoverURL = it.ThumbnailURL
+			break
+		}
+		if it.ItemType == "image" && it.Src != "" {
+			pl.CoverURL = it.Src
+			break
+		}
+	}
+	return &pl, nil
+}
+
+func (s *Store) CreatePlaylist(title, description string) (*Playlist, error) {
+	cleanTitle := strings.TrimSpace(title)
+	if cleanTitle == "" {
+		cleanTitle = "Untitled Playlist"
+	}
+	res, err := s.DB.Exec(`INSERT INTO playlists (title, description) VALUES (?, ?)`, cleanTitle, strings.TrimSpace(description))
+	if err != nil {
+		return nil, err
+	}
+	id64, _ := res.LastInsertId()
+	return s.GetPlaylist(int(id64))
+}
+
+func (s *Store) UpdatePlaylist(id int, title, description *string) (*Playlist, error) {
+	pl, err := s.GetPlaylist(id)
+	if err != nil {
+		return nil, err
+	}
+	t := pl.Title
+	d := pl.Description
+	if title != nil && strings.TrimSpace(*title) != "" {
+		t = strings.TrimSpace(*title)
+	}
+	if description != nil {
+		d = strings.TrimSpace(*description)
+	}
+	if _, err := s.DB.Exec(`UPDATE playlists SET title = ?, description = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, t, d, id); err != nil {
+		return nil, err
+	}
+	return s.GetPlaylist(id)
+}
+
+func (s *Store) DeletePlaylist(id int) bool {
+	items := s.ListPlaylistItems(id)
+	res, err := s.DB.Exec(`DELETE FROM playlists WHERE id = ?`, id)
+	if err != nil {
+		return false
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return false
+	}
+	// Clean up any local files uploaded specifically into library/playlists/
+	playlistsRoot := filepath.Clean(filepath.Join(s.LibraryRoot, "playlists")) + string(os.PathSeparator)
+	for _, it := range items {
+		if it.LocalPath != "" {
+			cleanTarget := filepath.Clean(it.LocalPath)
+			if strings.HasPrefix(cleanTarget, playlistsRoot) {
+				_ = os.Remove(cleanTarget)
+			}
+		}
+	}
+	return true
+}
+
+func (s *Store) ListPlaylistItems(playlistID int) []PlaylistItem {
+	rows, err := s.DB.Query(`
+		SELECT id, playlist_id, position, item_type, title, COALESCE(subtitle,''), src,
+		       COALESCE(local_path,''), COALESCE(thumbnail_url,''), COALESCE(subtitles_url,''),
+		       COALESCE(duration_formatted,''), COALESCE(song_number,0), COALESCE(song_format,''),
+		       COALESCE(end_action,'yeartext'), created_at
+		FROM playlist_items
+		WHERE playlist_id = ?
+		ORDER BY position ASC, id ASC`, playlistID)
+	if err != nil {
+		return []PlaylistItem{}
+	}
+	defer rows.Close()
+	out := []PlaylistItem{}
+	for rows.Next() {
+		var it PlaylistItem
+		if err := rows.Scan(
+			&it.ID, &it.PlaylistID, &it.Position, &it.ItemType, &it.Title, &it.Subtitle, &it.Src,
+			&it.LocalPath, &it.ThumbnailURL, &it.SubtitlesURL,
+			&it.DurationFormatted, &it.SongNumber, &it.SongFormat,
+			&it.EndAction, &it.CreatedAt,
+		); err == nil {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
+func (s *Store) AddPlaylistItem(item PlaylistItem) (*PlaylistItem, error) {
+	if item.PlaylistID <= 0 || strings.TrimSpace(item.Src) == "" {
+		return nil, errors.New("playlist_id and src are required")
+	}
+	var maxPos int
+	_ = s.DB.QueryRow(`SELECT COALESCE(MAX(position), -1) FROM playlist_items WHERE playlist_id = ?`, item.PlaylistID).Scan(&maxPos)
+	pos := maxPos + 1
+	endAct := strings.TrimSpace(item.EndAction)
+	if endAct != "next" && endAct != "pause" {
+		endAct = "yeartext"
+	}
+	if strings.TrimSpace(item.Title) == "" {
+		item.Title = "Media Item"
+	}
+	if strings.TrimSpace(item.ItemType) == "" {
+		item.ItemType = "video"
+	}
+	res, err := s.DB.Exec(`
+		INSERT INTO playlist_items (
+			playlist_id, position, item_type, title, subtitle, src, local_path,
+			thumbnail_url, subtitles_url, duration_formatted, song_number, song_format, end_action
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		item.PlaylistID, pos, item.ItemType, strings.TrimSpace(item.Title), strings.TrimSpace(item.Subtitle),
+		item.Src, item.LocalPath, item.ThumbnailURL, item.SubtitlesURL, item.DurationFormatted,
+		item.SongNumber, item.SongFormat, endAct,
+	)
+	if err != nil {
+		return nil, err
+	}
+	_, _ = s.DB.Exec(`UPDATE playlists SET updated_at = CURRENT_TIMESTAMP WHERE id = ?`, item.PlaylistID)
+	id64, _ := res.LastInsertId()
+	for _, it := range s.ListPlaylistItems(item.PlaylistID) {
+		if it.ID == int(id64) {
+			found := it
+			return &found, nil
+		}
+	}
+	return nil, sql.ErrNoRows
+}
+
+func (s *Store) ReorderPlaylistItems(playlistID int, itemIDs []int) error {
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			_ = tx.Rollback()
+		}
+	}()
+	for pos, id := range itemIDs {
+		if _, err = tx.Exec(`UPDATE playlist_items SET position = ? WHERE id = ? AND playlist_id = ?`, pos, id, playlistID); err != nil {
+			return err
+		}
+	}
+	if _, err = tx.Exec(`UPDATE playlists SET updated_at = CURRENT_TIMESTAMP WHERE id = ?`, playlistID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Store) DeletePlaylistItem(playlistID, itemID int) bool {
+	var localPath string
+	_ = s.DB.QueryRow(`SELECT COALESCE(local_path,'') FROM playlist_items WHERE id = ? AND playlist_id = ?`, itemID, playlistID).Scan(&localPath)
+	res, err := s.DB.Exec(`DELETE FROM playlist_items WHERE id = ? AND playlist_id = ?`, itemID, playlistID)
+	if err != nil {
+		return false
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return false
+	}
+	_, _ = s.DB.Exec(`UPDATE playlists SET updated_at = CURRENT_TIMESTAMP WHERE id = ?`, playlistID)
+	if localPath != "" {
+		playlistsRoot := filepath.Clean(filepath.Join(s.LibraryRoot, "playlists")) + string(os.PathSeparator)
+		cleanTarget := filepath.Clean(localPath)
+		if strings.HasPrefix(cleanTarget, playlistsRoot) {
+			_ = os.Remove(cleanTarget)
+		}
+	}
+	return true
 }
 
 // ==================== Helpers ====================

@@ -616,6 +616,7 @@
                 <div class="mm-media-actions">
                   ${best || m.local_url ? `<button class="btn-primary mm-btn-sm" data-mm-play-idx="${idx}">${esc(mt("btn_project"))}</button>` : ""}
                   ${dlBadge}
+                  ${best || m.local_url ? `<button class="btn-secondary mm-btn-sm" data-mm-add-pl-idx="${idx}" title="Add to Playlist">＋ 📋</button>` : ""}
                 </div>
               </div>
             </div>
@@ -639,6 +640,24 @@
             renderArticleMedia();
           });
         });
+        vidGrid.querySelectorAll("[data-mm-add-pl-idx]").forEach((btn) => {
+          btn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            const item = mediaList[Number(btn.dataset.mmAddPlIdx)];
+            if (!item || !window.JW_PLAYLISTS) return;
+            const best = pickBestFile(item);
+            window.JW_PLAYLISTS.promptAddItem({
+              item_type: item.is_song ? "song" : (item.media_type === "audio" ? "audio" : "video"),
+              title: item.title,
+              src: item.local_url || (best && best.url) || "",
+              thumbnail_url: item.thumbnail_proxy_url || "",
+              subtitles_url: item.subtitles_proxy_url || "",
+              duration_formatted: item.duration_formatted || "",
+              song_number: item.song_number || 0,
+              song_format: item.is_song ? (item.media_type === "audio" ? "instrumental" : "video") : "",
+            });
+          });
+        });
       }
     }
 
@@ -653,11 +672,26 @@
           return `
             <div class="mm-img-card ${isOnScreen ? "on-screen" : ""}" data-img-id="${esc(img.id)}" data-img-idx="${idx}">
               <span class="mm-on-screen-pill ${isOnScreen ? "" : "hidden"}">${esc(mt("badge_on_screen"))}</span>
+              <button class="mm-img-add-pl" data-mm-img-pl-idx="${idx}" title="Add to Playlist">＋ 📋</button>
               <img src="${esc(img.url)}" alt="${esc(cap)}" loading="lazy" />
               <div class="mm-img-caption" title="${esc(cap)}">${esc(cap)}</div>
             </div>
           `;
         }).join("");
+
+        imgGrid.querySelectorAll("[data-mm-img-pl-idx]").forEach((btn) => {
+          btn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            const img = imgList[Number(btn.dataset.mmImgPlIdx)];
+            if (!img || !window.JW_PLAYLISTS) return;
+            window.JW_PLAYLISTS.promptAddItem({
+              item_type: "image",
+              title: img.caption || img.label || "Image",
+              src: img.url,
+              thumbnail_url: img.url,
+            });
+          });
+        });
 
         imgGrid.querySelectorAll(".mm-img-card").forEach((card) => {
           card.addEventListener("click", async () => {
@@ -1059,6 +1093,15 @@
     applyLocalLabels();
     loadYeartext();
   });
+
+  // Expose shared Projector controller for playlists.js & external modules
+  window.JW_PROJECTOR = {
+    openSecondDisplay,
+    ensureProjectorOpen,
+    sendCommand: sendProjectorCommand,
+    getState: () => mmState.projectorState,
+    openModal,
+  };
 
   // Boot
   applyLocalLabels();

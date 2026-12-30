@@ -19,6 +19,7 @@ type AppPaths struct {
 	ImagesCacheDir string
 	VideosDir      string
 	AudioDir       string
+	PlaylistsDir   string
 	AppLogPath     string
 }
 
@@ -76,6 +77,7 @@ func Resolve() AppPaths {
 		ImagesCacheDir: filepath.Join(dataDir, "cache", "images"),
 		VideosDir:      filepath.Join(dataDir, "videos"),
 		AudioDir:       filepath.Join(dataDir, "audio"),
+		PlaylistsDir:   filepath.Join(dataDir, "playlists"),
 		AppLogPath:     filepath.Join(dataDir, "app.log"),
 	}
 	p.EnsureDirs()
@@ -148,6 +150,7 @@ func (p AppPaths) EnsureDirs() {
 		p.ImagesCacheDir,
 		p.VideosDir,
 		p.AudioDir,
+		p.PlaylistsDir,
 	} {
 		_ = os.MkdirAll(d, 0o755)
 	}

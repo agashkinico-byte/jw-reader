@@ -282,21 +282,84 @@
         </div>
       </section>
 
-      <!-- ==================== 5. PERSONAL STUDY VIEW (Search + Tag Cloud + Highlights/Notes) ==================== -->
+      <!-- ==================== 5. PERSONAL STUDY VIEW (Notes/Highlights + Media Playlists) ==================== -->
       <section id="view-study" class="page-view hidden">
         <div class="section-header">
           <div>
             <h1 data-i18n="study_title">Personal Study</h1>
-            <p class="section-subtitle" data-i18n="study_sub">Your saved highlights and notes from publications and the Bible</p>
+            <p class="section-subtitle" data-i18n="study_sub">Your saved highlights, notes, and media playlists</p>
           </div>
-          <div class="catalog-controls">
-            <input type="search" id="study-search" class="search-input" placeholder="Search highlights, notes, or #tags..." />
-            <span id="study-count-pill" class="status-pill">0</span>
+          <div class="cat-pills-row" style="margin:0;">
+            <button id="btn-study-tab-notes" class="sub-tab active">📝 Highlights &amp; Notes</button>
+            <button id="btn-study-tab-playlists" class="sub-tab">🎬 Playlists</button>
           </div>
         </div>
 
-        <div id="study-tag-cloud" class="cat-pills-row"></div>
-        <div id="study-highlights-list" class="audio-track-list"></div>
+        <!-- Personal Study Sub-pane A: Highlights & Notes -->
+        <div id="study-pane-notes">
+          <div class="catalog-controls" style="margin-bottom:14px;">
+            <input type="search" id="study-search" class="search-input" placeholder="Search highlights, notes, or #tags..." />
+            <span id="study-count-pill" class="status-pill">0</span>
+          </div>
+          <div id="study-tag-cloud" class="cat-pills-row"></div>
+          <div id="study-highlights-list" class="audio-track-list"></div>
+        </div>
+
+        <!-- Personal Study Sub-pane B: Media Playlists for Second Display -->
+        <div id="study-pane-playlists" class="hidden">
+          <!-- Playlists Overview Grid -->
+          <div id="playlists-list-view">
+            <div class="pl-toolbar">
+              <div class="pl-create-row">
+                <input type="text" id="pl-new-title-input" class="search-input" placeholder="New playlist name (e.g. Sunday Talk, Family Worship)..." />
+                <button id="btn-pl-create" class="btn-primary">＋ Create Playlist</button>
+              </div>
+              <button id="btn-pl-open-proj-top" class="tool-btn">🖥 2nd Display</button>
+            </div>
+            <div id="playlists-grid" class="pl-cards-grid"></div>
+          </div>
+
+          <!-- Opened Playlist Detail & Presenter View -->
+          <div id="playlist-detail-view" class="hidden">
+            <div class="pl-detail-header">
+              <div class="pl-detail-left">
+                <button id="btn-pl-back" class="tool-btn">← Playlists</button>
+                <div>
+                  <h2 id="pl-detail-title" class="pl-detail-title">Playlist</h2>
+                  <span id="pl-detail-count" class="mm-subtitle">0 items</span>
+                </div>
+              </div>
+              <div class="pl-detail-actions">
+                <button id="btn-pl-play-all" class="btn-primary mm-btn-sm">▶ Present on 2nd Display</button>
+                <button id="btn-pl-add-song" class="btn-secondary mm-btn-sm">🎵 Add Song (sjj)</button>
+                <button id="btn-pl-upload-media" class="btn-secondary mm-btn-sm">📁 Add Photo / Video</button>
+                <input type="file" id="pl-file-input" accept="image/*,video/*,audio/*" multiple class="hidden" />
+                <button id="btn-pl-rename" class="tool-btn" title="Rename playlist">✏</button>
+                <button id="btn-pl-delete" class="btn-danger mm-btn-sm" title="Delete playlist">🗑</button>
+              </div>
+            </div>
+
+            <!-- Inline Song Picker Drawer inside Playlist -->
+            <div id="pl-song-picker" class="pl-song-picker hidden">
+              <div class="pl-sp-header">
+                <strong id="pl-sp-title">🎵 Add Song from “Sing Out Joyfully”</strong>
+                <button id="btn-pl-sp-close" class="icon-btn-sm">✕</button>
+              </div>
+              <div class="mm-songs-controls" style="margin-bottom:10px;">
+                <input type="search" id="pl-song-search" class="search-input" placeholder="Song number (1–164) or title..." />
+                <div class="mm-song-format-pills" id="pl-song-format-pills">
+                  <button class="sub-tab active" data-pl-song-fmt="video">🎬 Video with Lyrics</button>
+                  <button class="sub-tab" data-pl-song-fmt="instrumental">🎹 Instrumental</button>
+                  <button class="sub-tab" data-pl-song-fmt="vocal">🎤 Vocal</button>
+                </div>
+              </div>
+              <div id="pl-song-picker-grid" class="mm-songs-grid pl-sp-grid"></div>
+            </div>
+
+            <!-- Ordered Items List -->
+            <div id="pl-items-list" class="pl-items-list"></div>
+          </div>
+        </div>
       </section>
 
       <!-- ==================== ARTICLE READER VIEW ==================== -->
@@ -466,6 +529,8 @@
         <span id="prd-mode-label" class="prd-mode-label">Second Display: Yeartext</span>
       </div>
       <div class="prd-actions">
+        <button id="prd-btn-pl-prev" class="prd-btn hidden" title="Previous playlist item">⏮</button>
+        <button id="prd-btn-pl-next" class="prd-btn hidden" title="Next playlist item">⏭</button>
         <button id="prd-btn-cc" class="prd-btn cc-toggle-btn" title="Subtitles (CC)">CC</button>
         <button id="prd-btn-hide" class="prd-btn" title="Return to Yeartext">✕ Hide Media</button>
         <button id="prd-btn-blackout" class="prd-btn prd-btn-dark" title="Black Screen">⬛ Black</button>
@@ -582,5 +647,6 @@
   <script src="/static/i18n.js"></script>
   <script src="/static/app.js"></script>
   <script src="/static/meeting_media.js"></script>
+  <script src="/static/playlists.js"></script>
 </body>
 </html>
