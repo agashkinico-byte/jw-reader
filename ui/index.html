@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>JW Reader</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <!-- Top JW Library 5-tab navigation bar -->
+  <header class="topbar">
+    <div class="topbar-brand" id="brand-home" title="Home">
+      <div class="brand-badge">JW</div>
+      <span class="brand-title">JW Reader</span>
+    </div>
+
+    <nav class="topbar-nav" aria-label="Main navigation">
+      <button class="nav-tab active" data-section="home" data-i18n="nav_home">Home</button>
+      <button class="nav-tab" data-section="bible" data-i18n="nav_bible">Bible</button>
+      <button class="nav-tab" data-section="library" data-i18n="nav_library">Library</button>
+      <button class="nav-tab" data-section="meetings" data-i18n="nav_meetings">Meetings</button>
+      <button class="nav-tab" data-section="study" data-i18n="nav_study">Personal Study</button>
+    </nav>
+
+    <div class="topbar-actions">
+      <select id="topbar-lang-select" class="topbar-lang-select" title="Publications & UI Language" aria-label="Language"></select>
+      <button id="btn-add-jwpub" class="add-btn" title="Import .jwpub file from disk">
+        <span class="add-btn-plus">＋</span>
+        <span data-i18n="btn_add_jwpub">.jwpub</span>
+      </button>
+      <input type="file" id="fallback-file-input" accept=".jwpub" multiple class="hidden" />
+      <button id="btn-theme" class="icon-btn" title="Toggle light / dark theme" aria-label="Theme">◐</button>
+      <button id="btn-settings" class="icon-btn" title="Settings & Proxy" aria-label="Settings">⚙</button>
+    </div>
+  </header>
+
+  <!-- Context-aware sub-navigation bar -->
+  <div id="subbar" class="subbar hidden">
+    <!-- Library 4 sub-tabs: Publications | Videos | Audio | Downloaded -->
+    <div class="subbar-tabs hidden" data-for="library">
+      <button class="sub-tab active" data-lib-tab="publications" data-i18n="lib_tab_publications">📚 Publications</button>
+      <button class="sub-tab" data-lib-tab="videos" data-i18n="lib_tab_videos">🎬 Videos</button>
+      <button class="sub-tab" data-lib-tab="audio" data-i18n="lib_tab_audio">🎵 Audio</button>
+      <button class="sub-tab" data-lib-tab="downloaded" data-i18n="lib_tab_downloaded">💾 Downloaded</button>
+    </div>
+    <!-- Bible sub-bar -->
+    <div class="subbar-tabs hidden" data-for="bible">
+      <button class="sub-tab active" id="btn-bible-books-tab" data-i18n="sub_bible_books">66 Bible Books</button>
+      <span id="bible-edition-hint" class="subbar-hint">New World Translation</span>
+      <button class="sub-tab sub-tab-cta hidden" id="btn-bible-dl-rsg" data-i18n="study_dl_rsg">⬇ Download Research Guide (rsg)</button>
+      <button class="sub-tab sub-tab-cta" id="btn-find-bibles" data-i18n="sub_bible_other">🌐 Other Editions in Catalog</button>
+    </div>
+  </div>
+
+  <!-- Main Workspace -->
+  <div class="workspace-shell">
+    <main class="workspace">
+      <!-- ==================== 1. HOME VIEW ==================== -->
+      <section id="view-home" class="page-view">
+        <!-- Daily Text Card -->
+        <div class="daily-card" id="daily-text-card">
+          <div class="daily-card-top">
+            <div class="daily-badge-wrap">
+              <span class="daily-badge" data-i18n="daily_badge">Daily Text</span>
+              <span id="daily-date-label" class="daily-date-label">Loading...</span>
+            </div>
+            <div class="daily-nav">
+              <button id="btn-daily-prev" class="tool-btn" data-i18n="btn_yesterday">← Yesterday</button>
+              <button id="btn-daily-today" class="tool-btn" data-i18n="btn_today">Today</button>
+              <button id="btn-daily-next" class="tool-btn" data-i18n="btn_tomorrow">Tomorrow →</button>
+            </div>
+          </div>
+          <div id="daily-text-body" class="daily-text-body">
+            <p class="muted" data-i18n="daily_loading">Loading today's text...</p>
+          </div>
+        </div>
+
+        <!-- Latest Publications Horizontal Strip -->
+        <div class="home-block">
+          <div class="block-header">
+            <div>
+              <h2 data-i18n="home_latest_pubs">Latest Publications</h2>
+              <p class="section-subtitle" data-i18n="home_latest_pubs_sub">Newest magazines, books, brochures, and workbooks from JW catalog</p>
+            </div>
+            <button id="btn-home-all-catalog" class="link-btn" data-i18n="home_all_catalog">Full Catalog →</button>
+          </div>
+          <div id="home-latest-pubs-strip" class="latest-pubs-row">
+            <div class="loading-box" data-i18n="loading_latest_pubs">Loading latest publications...</div>
+          </div>
+        </div>
+
+        <!-- Latest Videos Strip -->
+        <div class="home-block">
+          <div class="block-header">
+            <div>
+              <h2 data-i18n="home_latest_videos">Latest Videos</h2>
+              <p class="section-subtitle" data-i18n="home_latest_videos_sub">Recent videos from JW Media</p>
+            </div>
+            <button id="btn-home-all-videos" class="link-btn" data-i18n="home_all_videos">All Videos →</button>
+          </div>
+          <div id="home-videos-strip" class="videos-grid videos-grid-compact">
+            <div class="loading-box" data-i18n="loading_videos">Loading videos...</div>
+          </div>
+        </div>
+
+        <!-- Local Library Quick Access -->
+        <div class="home-block">
+          <div class="block-header">
+            <div>
+              <h2 data-i18n="home_my_library">My Library</h2>
+              <p class="section-subtitle" data-i18n="home_my_library_sub">Downloaded publications for offline reading</p>
+            </div>
+            <button id="btn-home-open-downloaded" class="link-btn" data-i18n="lib_tab_downloaded">💾 Downloaded</button>
+          </div>
+          <div id="home-library-strip" class="cards-grid"></div>
+        </div>
+      </section>
+
+      <!-- ==================== 2. BIBLE VIEW (66 Books / Chapters) ==================== -->
+      <section id="view-bible" class="page-view hidden">
+        <div id="bible-stage">
+          <div class="loading-box" data-i18n="loading_bible">Loading Bible...</div>
+        </div>
+      </section>
+
+      <!-- ==================== BIBLE CHAPTER READER VIEW ==================== -->
+      <section id="view-bible-reader" class="reader-view hidden">
+        <div class="reader-main">
+          <div class="reader-toolbar bible-toolbar">
+            <button id="btn-bible-back-books" class="tool-btn" data-i18n="bible_books_btn">← Books</button>
+            <div class="bible-selectors">
+              <select id="bible-book-select" class="bible-select" aria-label="Select Bible Book"></select>
+              <select id="bible-chapter-select" class="bible-select bible-chapter-select" aria-label="Select Chapter"></select>
+            </div>
+            <button id="btn-bible-chapter-audio" class="tool-btn hidden" data-i18n="reader_audio">🔊 Audio</button>
+            <div class="font-controls" style="margin-left:auto;">
+              <button id="btn-bible-font-dec" class="tool-btn" title="Decrease font">A−</button>
+              <span id="bible-font-size-label" class="font-size-label">18px</span>
+              <button id="btn-bible-font-inc" class="tool-btn" title="Increase font">A+</button>
+            </div>
+            <button id="btn-bible-toggle-pane" class="tool-btn" data-i18n="reader_refs">📖 Links</button>
+          </div>
+
+          <div id="bible-reader-scroll" class="reader-scroll">
+            <article id="bible-chapter-content" class="reader-content bible-chapter-content"></article>
+            <div id="bible-reader-pager" class="reader-pager hidden">
+              <button id="btn-bible-prev-ch" class="pager-btn" data-i18n="bible_prev_ch">← Previous Chapter</button>
+              <button id="btn-bible-next-ch" class="pager-btn" data-i18n="bible_next_ch">Next Chapter →</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== 3. UNIFIED LIBRARY VIEW (Publications | Videos | Audio | Downloaded) ==================== -->
+      <section id="view-library" class="page-view hidden">
+        <!-- Subtab A: Publications (Unified Local + Online Catalog) -->
+        <div id="lib-pane-publications">
+          <div class="section-header catalog-header">
+            <div>
+              <h1 data-i18n="pub_title">Publications</h1>
+              <p id="catalog-meta-subtitle" class="section-subtitle" data-i18n="catalog_meta_default">Official JW Catalog (v4)</p>
+            </div>
+            <div class="catalog-controls">
+              <input type="search" id="catalog-search" class="search-input" placeholder="Search by title or symbol (nwt, lff, w, mwb)..." />
+              <button id="btn-sync-catalog" class="tool-btn" data-i18n="catalog_sync">↻ Sync</button>
+            </div>
+          </div>
+
+          <div id="lib-pub-cat-pills" class="cat-pills-row">
+            <button class="sub-tab active" data-cat-filter="All" data-i18n="sub_all">All</button>
+            <button class="sub-tab" data-cat-filter="Bibles" data-i18n="sub_bibles">Bibles</button>
+            <button class="sub-tab" data-cat-filter="Books" data-i18n="sub_books">Books</button>
+            <button class="sub-tab" data-cat-filter="Brochures" data-i18n="sub_brochures">Brochures</button>
+            <button class="sub-tab" data-cat-filter="Magazines" data-i18n="sub_magazines">Magazines</button>
+            <button class="sub-tab" data-cat-filter="Workbooks" data-i18n="sub_workbooks">Workbooks</button>
+            <button class="sub-tab" data-cat-filter="Reference" data-i18n="sub_reference">Reference</button>
+            <button class="sub-tab" data-cat-filter="Guidelines" data-i18n="sub_guidelines">Guidelines</button>
+          </div>
+
+          <div id="catalog-grid" class="cards-grid">
+            <div class="loading-box" data-i18n="catalog_loading">Loading catalog...</div>
+          </div>
+          <div id="catalog-load-more-wrap" class="load-more-wrap hidden">
+            <button id="btn-catalog-more" class="btn-secondary" data-i18n="catalog_load_more">Load More</button>
+          </div>
+        </div>
+
+        <!-- Subtab B & C: Videos & Audio Explorer -->
+        <div id="lib-pane-media" class="hidden">
+          <div class="media-top-row">
+            <nav id="media-breadcrumbs" class="media-breadcrumbs" aria-label="Media breadcrumbs"></nav>
+            <button id="btn-refresh-media" class="tool-btn" data-i18n="media_refresh">↻ Refresh</button>
+          </div>
+          <div id="media-stage">
+            <div class="loading-box" data-i18n="loading_media">Loading media...</div>
+          </div>
+        </div>
+
+        <!-- Subtab D: Unified Downloaded Files Manager (Publications + Videos + Audio + Disk Size) -->
+        <div id="lib-pane-downloaded" class="hidden">
+          <div class="section-header">
+            <div>
+              <h1 data-i18n="media_downloaded_title">Downloaded Files</h1>
+              <p class="section-subtitle" data-i18n="media_downloaded_sub">All publications, videos (.mp4), and audio (.mp3) saved offline on disk</p>
+            </div>
+            <div class="header-controls">
+              <div id="downloaded-lang-filter" class="cat-pills-row" style="margin:0;">
+                <button class="sub-tab active" data-dl-lang="all" id="btn-dl-lang-all" data-i18n="dl_filter_all">All languages</button>
+                <button class="sub-tab" data-dl-lang="current" id="btn-dl-lang-current">Current language</button>
+              </div>
+              <span id="downloaded-disk-pill" class="status-pill">0 MB</span>
+            </div>
+          </div>
+
+          <div class="home-block" style="margin-top: 0;">
+            <div class="block-header">
+              <h2 id="dl-pubs-heading" data-i18n="disk_pubs">Publications</h2>
+            </div>
+            <div id="downloaded-pubs-grid" class="cards-grid"></div>
+          </div>
+
+          <div class="home-block">
+            <div class="block-header">
+              <h2 id="dl-videos-heading" data-i18n="media_dl_videos">Downloaded Videos (.mp4)</h2>
+            </div>
+            <div id="downloaded-videos-grid" class="videos-grid"></div>
+          </div>
+
+          <div class="home-block">
+            <div class="block-header">
+              <h2 id="dl-audio-heading" data-i18n="media_dl_audio">Downloaded Audio (.mp3)</h2>
+            </div>
+            <div id="downloaded-audio-list" class="audio-track-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== 4. MEETINGS VIEW ==================== -->
+      <section id="view-meetings" class="page-view hidden">
+        <div class="meetings-hero">
+          <div>
+            <span class="meetings-eyebrow" data-i18n="meetings_eyebrow">Congregation Meetings Schedule</span>
+            <h1 id="meetings-week-title">Current Week...</h1>
+          </div>
+          <div class="meetings-week-nav">
+            <button id="btn-week-prev" class="tool-btn" data-i18n="btn_prev_week">← Prev Week</button>
+            <button id="btn-week-today" class="tool-btn" data-i18n="btn_this_week">This Week</button>
+            <button id="btn-week-next" class="tool-btn" data-i18n="btn_next_week">Next Week →</button>
+          </div>
+        </div>
+
+        <div id="meetings-cards" class="meetings-grid">
+          <div class="loading-box" data-i18n="loading_meetings">Loading this week's publications...</div>
+        </div>
+
+        <div class="home-block" style="margin-top: 28px;">
+          <div class="block-header">
+            <div>
+              <h2 data-i18n="meetings_essential_title">Meeting Publications</h2>
+              <p class="section-subtitle" data-i18n="meetings_essential_sub">Essential publications for congregation meetings (sjj, lmd, th)</p>
+            </div>
+          </div>
+          <div id="meetings-essential-grid" class="cards-grid"></div>
+        </div>
+
+        <div class="home-block" style="margin-top: 28px;">
+          <div class="block-header">
+            <div>
+              <h2 data-i18n="meetings_all_local">All Downloaded Meeting Material</h2>
+              <p class="section-subtitle" data-i18n="meetings_all_local_sub">Life and Ministry Workbooks and Watchtower Study editions</p>
+            </div>
+          </div>
+          <div id="meetings-local-grid" class="cards-grid"></div>
+        </div>
+      </section>
+
+      <!-- ==================== 5. PERSONAL STUDY VIEW (Search + Tag Cloud + Highlights/Notes) ==================== -->
+      <section id="view-study" class="page-view hidden">
+        <div class="section-header">
+          <div>
+            <h1 data-i18n="study_title">Personal Study</h1>
+            <p class="section-subtitle" data-i18n="study_sub">Your saved highlights and notes from publications and the Bible</p>
+          </div>
+          <div class="catalog-controls">
+            <input type="search" id="study-search" class="search-input" placeholder="Search highlights, notes, or #tags..." />
+            <span id="study-count-pill" class="status-pill">0</span>
+          </div>
+        </div>
+
+        <div id="study-tag-cloud" class="cat-pills-row"></div>
+        <div id="study-highlights-list" class="audio-track-list"></div>
+      </section>
+
+      <!-- ==================== ARTICLE READER VIEW ==================== -->
+      <section id="view-reader" class="reader-view hidden">
+        <aside id="toc-drawer" class="toc-drawer">
+          <div class="drawer-header">
+            <span class="drawer-title" data-i18n="drawer_toc">Table of Contents</span>
+            <button id="btn-close-toc" class="icon-btn-sm">✕</button>
+          </div>
+          <div id="toc-pub-card" class="toc-pub-card"></div>
+          <nav id="toc-tree" class="toc-tree" aria-label="Table of contents"></nav>
+        </aside>
+
+        <div class="reader-main">
+          <div class="reader-toolbar">
+            <button id="btn-back-library" class="tool-btn" data-i18n="reader_back">← Back</button>
+            <button id="btn-toggle-toc" class="tool-btn" data-i18n="reader_toc">☰ Contents</button>
+            <div id="reader-breadcrumb" class="reader-breadcrumb"></div>
+            <span id="answer-save-status" class="answer-save-status hidden" data-i18n="answer_saved">✓ Saved</span>
+            <button id="btn-doc-audio" class="tool-btn hidden" data-i18n="reader_audio">🔊 Audio</button>
+            <div class="font-controls">
+              <button id="btn-font-dec" class="tool-btn" title="Decrease font">A−</button>
+              <span id="font-size-label" class="font-size-label">18px</span>
+              <button id="btn-font-inc" class="tool-btn" title="Increase font">A+</button>
+            </div>
+            <button id="btn-toggle-bible-pane" class="tool-btn" data-i18n="reader_refs">📖 Links</button>
+          </div>
+
+          <div id="reader-scroll" class="reader-scroll">
+            <article id="reader-content" class="reader-content"></article>
+            <div id="reader-pager" class="reader-pager hidden">
+              <button id="btn-prev-doc" class="pager-btn" data-i18n="reader_prev">← Previous</button>
+              <button id="btn-next-doc" class="pager-btn" data-i18n="reader_next">Next →</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Global Right Slide-Out Study / Bible / Link Drawer -->
+    <aside id="bible-drawer" class="bible-drawer collapsed" aria-label="Study and references">
+      <div class="drawer-header">
+        <span class="drawer-title" data-i18n="drawer_refs">Bible & References</span>
+        <button id="btn-close-bible" class="icon-btn-sm">✕</button>
+      </div>
+      <div id="bible-pane-body" class="bible-pane-body">
+        <div class="ref-placeholder">
+          <div class="ref-placeholder-icon">📖</div>
+          <p data-i18n="drawer_placeholder">Click any Bible verse number, scripture link, song, footnote, or publication reference to view it here.</p>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Global Bottom Audio Player Bar -->
+  <footer id="audio-bar" class="audio-bar hidden">
+    <div class="audio-track-meta">
+      <img id="audio-cover" class="audio-cover hidden" src="" alt="" />
+      <div class="audio-text-col">
+        <div id="audio-title" class="audio-title">Audio</div>
+        <div id="audio-subtitle" class="audio-subtitle"></div>
+      </div>
+    </div>
+    <div class="audio-transport">
+      <button id="btn-audio-prev" class="icon-btn-sm" title="Previous">⏮</button>
+      <audio id="audio-player" controls preload="metadata"></audio>
+      <button id="btn-audio-next" class="icon-btn-sm" title="Next">⏭</button>
+    </div>
+    <div class="audio-extras">
+      <button id="btn-audio-dl-current" class="tool-btn hidden" title="Save MP3 offline">⬇ MP3</button>
+      <div class="audio-speed-group" title="Playback speed">
+        <button class="speed-btn active" data-speed="1">1x</button>
+        <button class="speed-btn" data-speed="1.25">1.25x</button>
+        <button class="speed-btn" data-speed="1.5">1.5x</button>
+      </div>
+      <button id="btn-audio-close" class="icon-btn-sm" title="Close">✕</button>
+    </div>
+  </footer>
+
+  <!-- Floating 5-Color Highlighter & Save to Personal Study Popover -->
+  <div id="highlight-popover" class="highlight-popover hidden">
+    <button class="hl-dot hl-dot-yellow" data-hl-color="yellow" title="Yellow"></button>
+    <button class="hl-dot hl-dot-green" data-hl-color="green" title="Green"></button>
+    <button class="hl-dot hl-dot-pink" data-hl-color="pink" title="Pink"></button>
+    <button class="hl-dot hl-dot-blue" data-hl-color="blue" title="Blue"></button>
+    <button class="hl-dot hl-dot-purple" data-hl-color="purple" title="Purple"></button>
+    <span class="hl-sep"></span>
+    <button id="btn-hl-save-study" class="hl-note-btn" data-i18n="hl_save_study">★ Save to Personal Study</button>
+  </div>
+
+  <!-- Autocomplete datalist for Personal Study tags -->
+  <datalist id="existing-tags-datalist"></datalist>
+
+  <!-- Built-in HTML5 Video Player Modal -->
+  <div id="video-modal" class="modal-backdrop hidden">
+    <div class="video-modal-card">
+      <div class="video-modal-header">
+        <div class="video-modal-title-wrap">
+          <h2 id="video-modal-title">Video</h2>
+          <span id="video-modal-duration" class="video-meta-pill"></span>
+        </div>
+        <button id="btn-close-video" class="icon-btn-sm video-close-btn">✕</button>
+      </div>
+      <div class="video-stage">
+        <video id="video-player" controls playsinline preload="metadata"></video>
+      </div>
+      <div class="video-modal-controls">
+        <div class="quality-group">
+          <span class="quality-label" data-i18n="video_quality">Quality:</span>
+          <div id="video-quality-pills" class="quality-pills"></div>
+        </div>
+        <div class="video-download-wrap" style="display:flex;gap:8px;align-items:center;">
+          <button id="btn-download-mp4" class="btn-primary">⬇ Download Video</button>
+          <button id="btn-delete-mp4" class="btn-danger hidden">🗑 Delete MP4</button>
+        </div>
+      </div>
+      <p id="video-modal-desc" class="video-modal-desc"></p>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settings-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 data-i18n="settings_title">Settings</h2>
+        <button id="btn-close-settings" class="icon-btn-sm">✕</button>
+      </div>
+      <form id="settings-form" class="modal-body">
+        <label class="field">
+          <span data-i18n="settings_pub_lang">Publications & Media Language</span>
+          <select id="set-lang" name="langwritten"></select>
+        </label>
+        <label class="field">
+          <span data-i18n="settings_ui_lang">Interface Language</span>
+          <select id="set-ui-lang" name="ui_lang"></select>
+        </label>
+        <label class="field-checkbox">
+          <input type="checkbox" id="set-sync-lang" name="sync_ui_with_pub_lang" checked />
+          <span data-i18n="settings_sync_lang">Automatically match interface language to publications language</span>
+        </label>
+        <label class="field-checkbox">
+          <input type="checkbox" id="set-proxy-enabled" name="proxy_enabled" />
+          <span data-i18n="settings_proxy_enable">Use proxy (HTTP / SOCKS5)</span>
+        </label>
+        <label class="field">
+          <span data-i18n="settings_proxy_url">Proxy URL</span>
+          <input type="text" id="set-proxy-url" name="proxy_url" placeholder="socks5://127.0.0.1:1080 or http://host:port" />
+        </label>
+        <div class="modal-footer">
+          <button type="button" id="btn-cancel-settings" class="btn-secondary" data-i18n="btn_cancel">Cancel</button>
+          <button type="submit" class="btn-primary" data-i18n="btn_save">Save</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast-container" class="toast-container"></div>
+
+  <script src="/static/i18n.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+venv/
+.venv/
+__pycache__/
+*.pyc
+library/
+dist/
+build/
+*.spec
+*.jwpub
+.DS_Store
