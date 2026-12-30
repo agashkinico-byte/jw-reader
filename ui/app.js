@@ -630,7 +630,23 @@
       }
 
       if (!data.available) {
-        body.innerHTML = `<p class="muted">${escapeHtml(data.error || t("daily_unavailable"))}</p>`;
+        const isRu = state.uiLang === "ru";
+        body.innerHTML = `
+          <div style="display:flex;flex-direction:column;gap:10px;padding:6px 0;">
+            <p class="muted" style="margin:0;">${escapeHtml(
+              isRu
+                ? "Подключитесь к интернету или укажите прокси в Настройках ⚙, чтобы автоматически загрузить Текст на день (или импортируйте .jwpub вручную)."
+                : "Connect to the internet or configure a proxy in Settings ⚙ to automatically load the Daily Text (or import a .jwpub file manually)."
+            )}</p>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="tool-btn" id="btn-retry-daily">${isRu ? "↻ Повторить" : "↻ Retry"}</button>
+              <button class="tool-btn" id="btn-daily-open-settings">⚙ ${escapeHtml(t("settings_title"))}</button>
+            </div>
+          </div>`;
+        document.getElementById("btn-retry-daily")?.addEventListener("click", () => loadDailyText(dateStr));
+        document.getElementById("btn-daily-open-settings")?.addEventListener("click", () => {
+          document.getElementById("settings-modal")?.classList.remove("hidden");
+        });
         return;
       }
 
@@ -650,8 +666,24 @@
         openEsBtn.addEventListener("click", () => openPublication(data.pub_id, data.document_id));
       }
     } catch (err) {
-      dateLabel.textContent = t("daily_error");
-      body.innerHTML = `<p class="muted">${escapeHtml(tf("error_prefix", { err: err.message }))}</p>`;
+      const isRu = state.uiLang === "ru";
+      dateLabel.textContent = new Date().toLocaleDateString(isRu ? "ru-RU" : "en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric" });
+      body.innerHTML = `
+        <div style="display:flex;flex-direction:column;gap:10px;padding:6px 0;">
+          <p class="muted" style="margin:0;">${escapeHtml(
+            isRu
+              ? "Офлайн-режим: проверьте подключение к сети или настройки прокси ⚙."
+              : "Offline mode: check your internet connection or proxy settings ⚙."
+          )}</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="tool-btn" id="btn-retry-daily">${isRu ? "↻ Повторить" : "↻ Retry"}</button>
+            <button class="tool-btn" id="btn-daily-open-settings">⚙ ${escapeHtml(t("settings_title"))}</button>
+          </div>
+        </div>`;
+      document.getElementById("btn-retry-daily")?.addEventListener("click", () => loadDailyText(dateStr));
+      document.getElementById("btn-daily-open-settings")?.addEventListener("click", () => {
+        document.getElementById("settings-modal")?.classList.remove("hidden");
+      });
     }
   }
 
@@ -678,8 +710,14 @@
       const data = await res.json();
       state.latestPubs = data.items || [];
       renderLatestPublicationsStrip();
-    } catch (err) {
-      strip.innerHTML = `<div class="loading-box">${escapeHtml(tf("error_prefix", { err: err.message }))}</div>`;
+    } catch (_) {
+      const isRu = state.uiLang === "ru";
+      strip.innerHTML = `
+        <div class="loading-box" style="display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;">
+          <span>${escapeHtml(isRu ? "Каталог доступен при подключении к интернету (или через прокси ⚙)." : "Connect to the internet (or configure a proxy ⚙) to browse the latest publications.")}</span>
+          <button class="tool-btn" id="btn-retry-latest-pubs">${isRu ? "↻ Обновить" : "↻ Retry"}</button>
+        </div>`;
+      document.getElementById("btn-retry-latest-pubs")?.addEventListener("click", loadLatestPublications);
     }
   }
 
@@ -985,9 +1023,17 @@
       const data = await res.json();
       state.videos = data.videos || [];
       renderVideosGrid("home-videos-strip", state.videos.slice(0, 6));
-    } catch (err) {
-      document.getElementById("home-videos-strip").innerHTML =
-        `<div class="loading-box">${escapeHtml(tf("error_prefix", { err: err.message }))}</div>`;
+    } catch (_) {
+      const isRu = state.uiLang === "ru";
+      const box = document.getElementById("home-videos-strip");
+      if (box) {
+        box.innerHTML = `
+          <div class="loading-box" style="display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;">
+            <span>${escapeHtml(isRu ? "Видео появятся при подключении к интернету (или после настройки прокси ⚙)." : "Videos will appear when connected to the internet (or after configuring a proxy ⚙).")}</span>
+            <button class="tool-btn" id="btn-retry-home-videos">${isRu ? "↻ Обновить" : "↻ Retry"}</button>
+          </div>`;
+        document.getElementById("btn-retry-home-videos")?.addEventListener("click", () => loadVideos(true));
+      }
     }
   }
 
