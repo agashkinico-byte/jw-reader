@@ -22,6 +22,8 @@ type ProjectorState struct {
 	Duration         float64 `json:"duration"`
 	Volume           float64 `json:"volume"`
 	Muted            bool    `json:"muted"`
+	SubtitlesURL     string  `json:"subtitles_url,omitempty"`
+	SubtitlesEnabled bool    `json:"subtitles_enabled"`
 	YeartextText     string  `json:"yeartext_text"`
 	YeartextCitation string  `json:"yeartext_citation"`
 	YeartextFontSize int     `json:"yeartext_font_size"`
@@ -42,6 +44,8 @@ type ProjectorCommand struct {
 	Duration         *float64 `json:"duration,omitempty"`
 	Volume           *float64 `json:"volume,omitempty"`
 	Muted            *bool    `json:"muted,omitempty"`
+	SubtitlesURL     string   `json:"subtitles_url,omitempty"`
+	SubtitlesEnabled *bool    `json:"subtitles_enabled,omitempty"`
 	YeartextText     string   `json:"yeartext_text,omitempty"`
 	YeartextCitation string   `json:"yeartext_citation,omitempty"`
 	YeartextFontSize int      `json:"yeartext_font_size,omitempty"`
@@ -126,6 +130,10 @@ func (h *ProjectorHub) Apply(cmd ProjectorCommand) ProjectorState {
 		h.state.Caption = cmd.Caption
 		h.state.MediaGUID = cmd.MediaGUID
 		h.state.ImageID = ""
+		h.state.SubtitlesURL = cmd.SubtitlesURL
+		if cmd.SubtitlesEnabled != nil {
+			h.state.SubtitlesEnabled = *cmd.SubtitlesEnabled
+		}
 		h.state.Paused = false
 		h.state.CurrentTime = 0
 		h.state.Duration = 0
@@ -136,6 +144,7 @@ func (h *ProjectorHub) Apply(cmd ProjectorCommand) ProjectorState {
 		h.state.Caption = cmd.Caption
 		h.state.MediaGUID = cmd.MediaGUID
 		h.state.ImageID = ""
+		h.state.SubtitlesURL = ""
 		h.state.Paused = false
 		h.state.CurrentTime = 0
 		h.state.Duration = 0
@@ -146,6 +155,7 @@ func (h *ProjectorHub) Apply(cmd ProjectorCommand) ProjectorState {
 		h.state.Caption = ""
 		h.state.MediaGUID = ""
 		h.state.ImageID = ""
+		h.state.SubtitlesURL = ""
 		h.state.Paused = false
 		h.state.CurrentTime = 0
 		h.state.Duration = 0
@@ -159,7 +169,17 @@ func (h *ProjectorHub) Apply(cmd ProjectorCommand) ProjectorState {
 			h.state.Caption = ""
 			h.state.MediaGUID = ""
 			h.state.ImageID = ""
+			h.state.SubtitlesURL = ""
 			h.state.Paused = false
+		}
+	case "subtitles":
+		if cmd.SubtitlesEnabled != nil {
+			h.state.SubtitlesEnabled = *cmd.SubtitlesEnabled
+		} else {
+			h.state.SubtitlesEnabled = !h.state.SubtitlesEnabled
+		}
+		if cmd.SubtitlesURL != "" {
+			h.state.SubtitlesURL = cmd.SubtitlesURL
 		}
 	case "pause":
 		h.state.Paused = true

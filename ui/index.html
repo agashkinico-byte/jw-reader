@@ -405,12 +405,13 @@
         <button id="btn-close-video" class="icon-btn-sm video-close-btn">✕</button>
       </div>
       <div class="video-stage">
-        <video id="video-player" controls playsinline preload="metadata"></video>
+        <video id="video-player" controls playsinline preload="metadata" crossorigin="anonymous"></video>
       </div>
       <div class="video-modal-controls">
         <div class="quality-group">
           <span class="quality-label" data-i18n="video_quality">Quality:</span>
           <div id="video-quality-pills" class="quality-pills"></div>
+          <button id="btn-video-cc" class="tool-btn cc-toggle-btn hidden" title="Toggle Subtitles (CC)">CC</button>
         </div>
         <div class="video-download-wrap" style="display:flex;gap:8px;align-items:center;">
           <button id="btn-download-mp4" class="btn-primary">⬇ Download Video</button>
@@ -457,7 +458,7 @@
     </div>
   </div>
 
-  <!-- Floating Second-Display Projector Remote Control Dock -->
+  <!-- Always-On-Top Floating Operator Video & Second-Display Control Bar -->
   <div id="projector-remote-dock" class="projector-remote-dock hidden">
     <div class="prd-top">
       <div class="prd-status-wrap">
@@ -465,13 +466,16 @@
         <span id="prd-mode-label" class="prd-mode-label">Second Display: Yeartext</span>
       </div>
       <div class="prd-actions">
+        <button id="prd-btn-cc" class="prd-btn cc-toggle-btn" title="Subtitles (CC)">CC</button>
         <button id="prd-btn-hide" class="prd-btn" title="Return to Yeartext">✕ Hide Media</button>
         <button id="prd-btn-blackout" class="prd-btn prd-btn-dark" title="Black Screen">⬛ Black</button>
-        <button id="prd-btn-open-panel" class="prd-btn" title="Open Multimedia Panel">🎬</button>
+        <button id="prd-btn-open-panel" class="prd-btn" title="Open Multimedia Panel">🎬 Media</button>
       </div>
     </div>
     <div id="prd-playback-row" class="prd-playback-row hidden">
-      <button id="prd-btn-playpause" class="prd-icon-btn" title="Play / Pause">⏸</button>
+      <button id="prd-btn-back10" class="prd-icon-btn" title="-10s">↺10</button>
+      <button id="prd-btn-playpause" class="prd-play-btn" title="Play / Pause">⏸</button>
+      <button id="prd-btn-fwd10" class="prd-icon-btn" title="+10s">10↻</button>
       <span id="prd-time-cur" class="prd-time">0:00</span>
       <input type="range" id="prd-seek" class="prd-seek" min="0" max="100" step="0.5" value="0" />
       <span id="prd-time-dur" class="prd-time">0:00</span>
@@ -490,6 +494,7 @@
         </div>
         <div class="mm-header-controls">
           <button id="btn-mm-open-projector" class="btn-primary mm-btn-sm">🖥 Open 2nd Display</button>
+          <button id="btn-mm-cc" class="btn-secondary mm-btn-sm cc-toggle-btn" title="Toggle Subtitles (CC)">CC Subtitles</button>
           <button id="btn-mm-hide-media" class="btn-secondary mm-btn-sm">✕ Hide Media</button>
           <button id="btn-mm-blackout" class="btn-secondary mm-btn-sm mm-btn-black">⬛ Black Screen</button>
           <button id="btn-mm-yeartext-toggle" class="btn-secondary mm-btn-sm">📜 Yeartext</button>

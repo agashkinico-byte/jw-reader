@@ -161,6 +161,7 @@ type MediaFileItem struct {
 	DocID        *int    `json:"docid"`
 	Label        string  `json:"label"`
 	ThumbnailURL string  `json:"thumbnail_url,omitempty"`
+	SubtitlesURL string  `json:"subtitles_url,omitempty"`
 }
 
 // MediatorFile represents a single progressive MP4/MP3 stream in Mediator v1.
@@ -185,6 +186,8 @@ type MediatorMediaItem struct {
 	FirstPublished    string         `json:"first_published"`
 	ThumbnailURL      string         `json:"thumbnail_url"`
 	ThumbnailProxyURL string         `json:"thumbnail_proxy_url,omitempty"`
+	SubtitlesURL      string         `json:"subtitles_url,omitempty"`
+	SubtitlesProxyURL string         `json:"subtitles_proxy_url,omitempty"`
 	Files             []MediatorFile `json:"files"`
 	Downloaded        bool           `json:"downloaded"`
 	LocalURL          string         `json:"local_url,omitempty"`
@@ -528,6 +531,10 @@ func (c *Client) GetAvailableFiles(ctx context.Context, q MediaLinksQuery) (stri
 					thumbURL, _ = pi["url"].(string)
 				}
 			}
+			subURL := ""
+			if subMap, ok := entry["subtitles"].(map[string]any); ok {
+				subURL, _ = subMap["url"].(string)
+			}
 
 			items = append(items, MediaFileItem{
 				Title:        title,
@@ -541,6 +548,7 @@ func (c *Client) GetAvailableFiles(ctx context.Context, q MediaLinksQuery) (stri
 				DocID:        jsonOptInt(entry["docid"]),
 				Label:        label,
 				ThumbnailURL: thumbURL,
+				SubtitlesURL: subURL,
 			})
 		}
 	}
@@ -590,11 +598,17 @@ func normalizeMediatorItem(raw map[string]any) *MediatorMediaItem {
 	isAudio := mType == "audio"
 
 	var filesOut []MediatorFile
+	subtitlesURL := ""
 	seen := map[string]bool{}
 	for _, rf := range rawFiles {
 		f, ok := rf.(map[string]any)
 		if !ok {
 			continue
+		}
+		if subtitlesURL == "" {
+			if subMap, ok := f["subtitles"].(map[string]any); ok {
+				subtitlesURL = strings.TrimSpace(jsonString(subMap["url"]))
+			}
 		}
 		progURL := jsonString(f["progressiveDownloadURL"])
 		if progURL == "" {
@@ -678,6 +692,7 @@ func normalizeMediatorItem(raw map[string]any) *MediatorMediaItem {
 		DurationFormatted: durFmt,
 		FirstPublished:    jsonString(raw["firstPublished"]),
 		ThumbnailURL:      pickBestMediaThumb(imgs),
+		SubtitlesURL:      subtitlesURL,
 		Files:             filesOut,
 	}
 }
@@ -953,6 +968,38 @@ func mimeByExt(ext string) string {
 	default:
 		return "image/jpeg"
 	}
+}
+
+// FetchCachedSubtitles fetches and caches a WebVTT (.vtt) subtitle track from allowed JW hosts.
+func (c *Client) FetchCachedSubtitles(ctx context.Context, rawURL, cacheDir string) (string, error) {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return "", errors.New("invalid subtitles URL")
+	}
+	host := strings.ToLower(u.Hostname())
+	allowed := false
+	for _, h := range allowedImageHosts {
+		if host == h || strings.HasSuffix(host, "."+h) {
+			allowed = true
+			break
+		}
+	}
+	if !allowed {
+		return "", fmt.Errorf("subtitles host not allowed: %s", host)
+	}
+	if err := os.MkdirAll(cacheDir, 0o755); err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256([]byte(rawURL))
+	target := filepath.Join(cacheDir, hex.EncodeToString(sum[:16])+".vtt")
+	if fi, err := os.Stat(target); err == nil && fi.Size() > 0 {
+		return target, nil
+	}
+	saved, err := c.DownloadFile(ctx, rawURL, target, nil)
+	if err != nil {
+		return "", err
+	}
+	return saved, nil
 }
 
 func jsonString(v any) string {

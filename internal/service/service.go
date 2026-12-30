@@ -125,6 +125,8 @@ type SongItem struct {
 	DurationFormatted string                    `json:"duration_formatted"`
 	ThumbnailURL      string                    `json:"thumbnail_url,omitempty"`
 	ThumbnailProxyURL string                    `json:"thumbnail_proxy_url,omitempty"`
+	SubtitlesURL      string                    `json:"subtitles_url,omitempty"`
+	SubtitlesProxyURL string                    `json:"subtitles_proxy_url,omitempty"`
 	Files             []downloader.MediatorFile `json:"files"`
 	Downloaded        bool                      `json:"downloaded"`
 	LocalURL          string                    `json:"local_url,omitempty"`
@@ -149,6 +151,8 @@ type MeetingMediaItem struct {
 	DurationFormatted string                    `json:"duration_formatted"`
 	ThumbnailURL      string                    `json:"thumbnail_url,omitempty"`
 	ThumbnailProxyURL string                    `json:"thumbnail_proxy_url,omitempty"`
+	SubtitlesURL      string                    `json:"subtitles_url,omitempty"`
+	SubtitlesProxyURL string                    `json:"subtitles_proxy_url,omitempty"`
 	Files             []downloader.MediatorFile `json:"files"`
 	Downloaded        bool                      `json:"downloaded"`
 	LocalURL          string                    `json:"local_url,omitempty"`
@@ -210,6 +214,27 @@ func proxiedThumbStr(raw string) string {
 		return ""
 	}
 	return "/api/media/thumb?url=" + url.QueryEscape(raw)
+}
+
+func proxiedSubtitlesStr(raw string) string {
+	if strings.TrimSpace(raw) == "" {
+		return ""
+	}
+	return "/api/media/subtitles?url=" + url.QueryEscape(strings.TrimSpace(raw))
+}
+
+func localSidecarVTTURL(dataDir, localMP4Path string) string {
+	if localMP4Path == "" {
+		return ""
+	}
+	ext := filepath.Ext(localMP4Path)
+	vttPath := strings.TrimSuffix(localMP4Path, ext) + ".vtt"
+	if fi, err := os.Stat(vttPath); err == nil && fi.Size() > 0 {
+		if rel, rerr := filepath.Rel(dataDir, vttPath); rerr == nil {
+			return "/library-files/" + filepath.ToSlash(rel)
+		}
+	}
+	return ""
 }
 
 func proxiedThumbPtr(raw *string) *string {
@@ -878,6 +903,9 @@ func (s *Service) GetCurrentMeetings(ctx context.Context, dateStr string) (map[s
 
 func (s *Service) enrichMediaItem(m downloader.MediatorMediaItem, dlVids map[string]db.DownloadedVideo, dlAud map[string]db.DownloadedAudio) downloader.MediatorMediaItem {
 	m.ThumbnailProxyURL = proxiedThumbStr(m.ThumbnailURL)
+	if m.SubtitlesURL != "" {
+		m.SubtitlesProxyURL = proxiedSubtitlesStr(m.SubtitlesURL)
+	}
 	if m.MediaType == "audio" {
 		if info, ok := dlAud[m.GUID]; ok {
 			m.Downloaded = true
@@ -889,6 +917,9 @@ func (s *Service) enrichMediaItem(m downloader.MediatorMediaItem, dlVids map[str
 			m.Downloaded = true
 			m.LocalURL = info.LocalURL
 			m.DownloadedQuality = info.Quality
+			if localVTT := localSidecarVTTURL(s.Paths.DataDir, info.LocalPath); localVTT != "" {
+				m.SubtitlesProxyURL = localVTT
+			}
 		}
 	}
 	return m
@@ -996,7 +1027,7 @@ func (s *Service) GetLatestVideos(ctx context.Context, limit int, forceRefresh b
 	return cat.Media, nil
 }
 
-func (s *Service) DownloadVideoMP4(ctx context.Context, guid, title, quality, rawURL, durFmt, thumbURL string) (map[string]any, error) {
+func (s *Service) DownloadVideoMP4(ctx context.Context, guid, title, quality, rawURL, durFmt, thumbURL, subtitlesURL string) (map[string]any, error) {
 	safeGUID := safeFileRe.ReplaceAllString(firstStr(guid, "video"), "_")
 	if len(safeGUID) > 40 {
 		safeGUID = safeGUID[:40]
@@ -1017,6 +1048,16 @@ func (s *Service) DownloadVideoMP4(ctx context.Context, guid, title, quality, ra
 	if err != nil {
 		return nil, err
 	}
+	// Also save offline .vtt subtitles sidecar next to the downloaded .mp4 if available
+	localVTTURL := ""
+	if strings.TrimSpace(subtitlesURL) != "" {
+		vttDest := strings.TrimSuffix(saved, filepath.Ext(saved)) + ".vtt"
+		if vttSaved, verr := dl.DownloadFile(ctx, subtitlesURL, vttDest, nil); verr == nil {
+			if relVtt, rerr := filepath.Rel(s.Paths.DataDir, vttSaved); rerr == nil {
+				localVTTURL = "/library-files/" + filepath.ToSlash(relVtt)
+			}
+		}
+	}
 	fi, _ := os.Stat(saved)
 	var sz int64
 	if fi != nil {
@@ -1036,11 +1077,12 @@ func (s *Service) DownloadVideoMP4(ctx context.Context, guid, title, quality, ra
 	}
 	rel, _ := filepath.Rel(s.Paths.DataDir, saved)
 	return map[string]any{
-		"guid":       guid,
-		"quality":    quality,
-		"local_path": saved,
-		"local_url":  "/library-files/" + filepath.ToSlash(rel),
-		"filesize":   sz,
+		"guid":                guid,
+		"quality":             quality,
+		"local_path":          saved,
+		"local_url":           "/library-files/" + filepath.ToSlash(rel),
+		"subtitles_proxy_url": localVTTURL,
+		"filesize":            sz,
 	}, nil
 }
 
@@ -1104,6 +1146,7 @@ func (s *Service) GetDownloadedMedia() ([]downloader.MediatorMediaItem, []downlo
 			DurationFormatted: v.DurationFormatted,
 			ThumbnailURL:      v.ThumbnailURL,
 			ThumbnailProxyURL: proxiedThumbStr(v.ThumbnailURL),
+			SubtitlesProxyURL: localSidecarVTTURL(s.Paths.DataDir, v.LocalPath),
 			Downloaded:        true,
 			LocalURL:          v.LocalURL,
 			DownloadedQuality: v.Quality,
@@ -2235,6 +2278,8 @@ func (s *Service) resolveDocumentMediaRef(
 				DurationFormatted: sg.DurationFormatted,
 				ThumbnailURL:      sg.ThumbnailURL,
 				ThumbnailProxyURL: sg.ThumbnailProxyURL,
+				SubtitlesURL:      sg.SubtitlesURL,
+				SubtitlesProxyURL: sg.SubtitlesProxyURL,
 				Files:             sg.Files,
 				Downloaded:        sg.Downloaded,
 				LocalURL:          sg.LocalURL,
@@ -2287,6 +2332,8 @@ func (s *Service) resolveDocumentMediaRef(
 				DurationFormatted: enriched.DurationFormatted,
 				ThumbnailURL:      enriched.ThumbnailURL,
 				ThumbnailProxyURL: enriched.ThumbnailProxyURL,
+				SubtitlesURL:      enriched.SubtitlesURL,
+				SubtitlesProxyURL: enriched.SubtitlesProxyURL,
 				Files:             enriched.Files,
 				Downloaded:        enriched.Downloaded,
 				LocalURL:          enriched.LocalURL,
@@ -2326,7 +2373,7 @@ func (s *Service) resolveDocumentMediaRef(
 	}
 	if gerr == nil && len(items) > 0 {
 		var files []downloader.MediatorFile
-		var title, thumb string
+		var title, thumb, subURL string
 		var dur float64
 		for _, it := range items {
 			if it.URL == "" {
@@ -2337,6 +2384,9 @@ func (s *Service) resolveDocumentMediaRef(
 			}
 			if thumb == "" {
 				thumb = it.ThumbnailURL
+			}
+			if subURL == "" && it.SubtitlesURL != "" {
+				subURL = it.SubtitlesURL
 			}
 			if dur == 0 {
 				dur = it.Duration
@@ -2404,6 +2454,8 @@ func (s *Service) resolveDocumentMediaRef(
 			DurationFormatted: formatDurationSec(dur),
 			ThumbnailURL:      thumb,
 			ThumbnailProxyURL: proxiedThumbStr(thumb),
+			SubtitlesURL:      subURL,
+			SubtitlesProxyURL: proxiedSubtitlesStr(subURL),
 			Files:             dedup,
 		}
 		if wantAudio {
@@ -2416,6 +2468,9 @@ func (s *Service) resolveDocumentMediaRef(
 				res.Downloaded = true
 				res.LocalURL = dv.LocalURL
 				res.DownloadedQuality = dv.Quality
+				if lv := localSidecarVTTURL(s.Paths.DataDir, dv.LocalPath); lv != "" {
+					res.SubtitlesProxyURL = lv
+				}
 			}
 		}
 		return res
@@ -2434,6 +2489,8 @@ func (s *Service) resolveDocumentMediaRef(
 				DurationFormatted: med.DurationFormatted,
 				ThumbnailURL:      med.ThumbnailURL,
 				ThumbnailProxyURL: med.ThumbnailProxyURL,
+				SubtitlesURL:      med.SubtitlesURL,
+				SubtitlesProxyURL: med.SubtitlesProxyURL,
 				Files:             med.Files,
 				Downloaded:        med.Downloaded,
 				LocalURL:          med.LocalURL,
@@ -2528,6 +2585,8 @@ func (s *Service) ListSongs(ctx context.Context, format, lang string) ([]SongIte
 					DurationFormatted: formatDurationSec(it.Duration),
 					ThumbnailURL:      it.ThumbnailURL,
 					ThumbnailProxyURL: proxiedThumbStr(it.ThumbnailURL),
+					SubtitlesURL:      it.SubtitlesURL,
+					SubtitlesProxyURL: proxiedSubtitlesStr(it.SubtitlesURL),
 				}
 				byTrack[num] = sg
 				seenLblByTrack[num] = map[string]bool{}

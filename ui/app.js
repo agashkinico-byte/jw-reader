@@ -1474,9 +1474,55 @@
     renderVideoQualityPills(video);
 
     player.src = initialSource.url;
+    setupLocalVideoSubtitles(player, video);
     modal.classList.remove("hidden");
     player.play().catch(() => {});
     updateVideoDownloadButton(video);
+  }
+
+  function setupLocalVideoSubtitles(player, video) {
+    player.querySelectorAll("track").forEach((tr) => tr.remove());
+    const ccBtn = document.getElementById("btn-video-cc");
+    const subUrl = video.subtitles_proxy_url || "";
+    const enabled = String(state.settings?.subtitles_enabled || "false").toLowerCase() === "true";
+
+    if (!subUrl) {
+      if (ccBtn) ccBtn.classList.add("hidden");
+      return;
+    }
+
+    const tr = document.createElement("track");
+    tr.kind = "subtitles";
+    tr.label = "Subtitles";
+    tr.srclang = "auto";
+    tr.src = subUrl;
+    tr.default = enabled;
+    player.appendChild(tr);
+
+    const applyMode = (on) => {
+      const tracks = player.textTracks;
+      if (tracks) {
+        for (let i = 0; i < tracks.length; i++) {
+          tracks[i].mode = on ? "showing" : "hidden";
+        }
+      }
+      if (ccBtn) ccBtn.classList.toggle("active", on);
+    };
+
+    tr.addEventListener("load", () => applyMode(String(state.settings?.subtitles_enabled || "false").toLowerCase() === "true"));
+    applyMode(enabled);
+
+    if (ccBtn) {
+      ccBtn.classList.remove("hidden");
+      ccBtn.textContent = state.uiLang === "ru" ? "CC Субтитры" : "CC Subtitles";
+      ccBtn.onclick = async () => {
+        const next = !(String(state.settings?.subtitles_enabled || "false").toLowerCase() === "true");
+        state.settings.subtitles_enabled = next ? "true" : "false";
+        applyMode(next);
+        await saveSettings({ subtitles_enabled: next ? "true" : "false" });
+        window.dispatchEvent(new CustomEvent("jw:subtitles-toggled", { detail: { enabled: next } }));
+      };
+    }
   }
 
   function renderVideoQualityPills(video) {
@@ -1576,6 +1622,7 @@
           url: chosen.url,
           duration_formatted: video.duration_formatted || "",
           thumbnail_url: video.thumbnail_url || "",
+          subtitles_url: video.subtitles_url || "",
         }),
       });
       if (!res.ok) {

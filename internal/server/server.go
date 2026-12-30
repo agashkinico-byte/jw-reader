@@ -47,6 +47,10 @@ func New(store *db.Store, appPaths paths.AppPaths, liteMode bool, onQuit func())
 	hub := NewProjectorHub()
 	yt := svc.GetYeartext(context.Background(), "", 0)
 	hub.SetYeartext(yt.Text, yt.Citation, yt.FontSize)
+	if strings.EqualFold(store.GetSettings()["subtitles_enabled"], "true") {
+		en := true
+		hub.Apply(ProjectorCommand{Action: "subtitles", SubtitlesEnabled: &en})
+	}
 
 	s := &Server{
 		Store:     store,
@@ -125,8 +129,9 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/catalog/sync", s.handleSyncCatalog)
 	s.mux.HandleFunc("POST /api/catalog/download", s.handleDownloadCatalogPub)
 
-	// Mediator Media (Videos, Audio, Offline Downloads, Thumbnails)
+	// Mediator Media (Videos, Audio, Offline Downloads, Thumbnails, Subtitles)
 	s.mux.HandleFunc("GET /api/media/thumb", s.handleThumbProxy)
+	s.mux.HandleFunc("GET /api/media/subtitles", s.handleSubtitlesProxy)
 	s.mux.HandleFunc("GET /api/media/videos", s.handleLatestVideos)
 	s.mux.HandleFunc("GET /api/media/category/{category_key}", s.handleMediaCategory)
 	s.mux.HandleFunc("POST /api/media/videos/download", s.handleDownloadVideoMP4)
@@ -605,6 +610,13 @@ func (s *Server) handleProjectorCommand(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	st := s.Projector.Apply(cmd)
+	if cmd.Action == "subtitles" {
+		val := "false"
+		if st.SubtitlesEnabled {
+			val = "true"
+		}
+		_ = s.Store.SetSetting("subtitles_enabled", val)
+	}
 	writeJSON(w, http.StatusOK, st)
 }
 
@@ -845,6 +857,24 @@ func (s *Server) handleThumbProxy(w http.ResponseWriter, r *http.Request) {
 	http.ServeFile(w, r, cachedPath)
 }
 
+func (s *Server) handleSubtitlesProxy(w http.ResponseWriter, r *http.Request) {
+	rawURL := r.URL.Query().Get("url")
+	client, err := downloader.NewClient(s.Paths.DownloadsDir, s.Store.GetProxyURL(), 30*time.Second)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	subCacheDir := filepath.Join(s.Paths.CacheDir, "subtitles")
+	cachedPath, err := client.FetchCachedSubtitles(r.Context(), rawURL, subCacheDir)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "text/vtt; charset=utf-8")
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	http.ServeFile(w, r, cachedPath)
+}
+
 func (s *Server) handleLatestVideos(w http.ResponseWriter, r *http.Request) {
 	limit := queryInt(r, "limit", 20)
 	if limit < 1 {
@@ -884,6 +914,7 @@ func (s *Server) handleDownloadVideoMP4(w http.ResponseWriter, r *http.Request) 
 		URL               string `json:"url"`
 		DurationFormatted string `json:"duration_formatted"`
 		ThumbnailURL      string `json:"thumbnail_url"`
+		SubtitlesURL      string `json:"subtitles_url"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.URL) == "" {
 		writeError(w, http.StatusBadRequest, "missing video download parameters")
@@ -891,7 +922,7 @@ func (s *Server) handleDownloadVideoMP4(w http.ResponseWriter, r *http.Request) 
 	}
 	res, err := s.Service.DownloadVideoMP4(
 		r.Context(),
-		req.GUID, req.Title, req.Quality, req.URL, req.DurationFormatted, req.ThumbnailURL,
+		req.GUID, req.Title, req.Quality, req.URL, req.DurationFormatted, req.ThumbnailURL, req.SubtitlesURL,
 	)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err.Error())

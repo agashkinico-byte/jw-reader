@@ -17,6 +17,9 @@
       btn_hide_media: "✕ Hide Media",
       btn_black_screen: "⬛ Black Screen",
       btn_black_short: "⬛ Black",
+      btn_cc: "CC Subtitles",
+      btn_cc_short: "CC",
+      btn_media_short: "🎬 Media",
       btn_yeartext: "📜 Yeartext",
       btn_dl_all: "⬇ Download All Meeting Media",
       btn_all_downloaded: "✔ All Media Downloaded",
@@ -62,6 +65,9 @@
       btn_hide_media: "✕ Скрыть медиа",
       btn_black_screen: "⬛ Чёрный экран",
       btn_black_short: "⬛ Чёрный",
+      btn_cc: "CC Субтитры",
+      btn_cc_short: "CC Субт.",
+      btn_media_short: "🎬 Медиа",
       btn_yeartext: "📜 Годовой текст",
       btn_dl_all: "⬇ Скачать все медиа к встрече",
       btn_all_downloaded: "✔ Все медиа скачаны",
@@ -107,6 +113,9 @@
       btn_hide_media: "✕ Ocultar",
       btn_black_screen: "⬛ Pantalla negra",
       btn_black_short: "⬛ Negro",
+      btn_cc: "CC Subtítulos",
+      btn_cc_short: "CC",
+      btn_media_short: "🎬 Media",
       btn_yeartext: "📜 Texto del año",
       btn_dl_all: "⬇ Descargar todo el contenido",
       btn_all_downloaded: "✔ Todo descargado",
@@ -203,6 +212,8 @@
       duration: 0,
       volume: 1,
       muted: false,
+      subtitles_url: "",
+      subtitles_enabled: false,
     },
     seeking: false,
   };
@@ -260,8 +271,8 @@
   }
 
   async function sendProjectorCommand(cmd) {
-    // Direct low-latency hint over BroadcastChannel for seek/pause/volume
-    if (bc && ["seek", "pause", "resume", "volume", "mute"].includes(cmd.action)) {
+    // Direct low-latency hint over BroadcastChannel for seek/pause/volume/subtitles
+    if (bc && ["seek", "pause", "resume", "volume", "mute", "subtitles"].includes(cmd.action)) {
       try { bc.postMessage({ type: "projector_direct", ...cmd }); } catch (_) {}
     }
     try {
@@ -377,12 +388,17 @@
     const pbRow = document.getElementById("prd-playback-row");
     const blackBtn1 = document.getElementById("prd-btn-blackout");
     const blackBtn2 = document.getElementById("btn-mm-blackout");
+    const ccBtn1 = document.getElementById("prd-btn-cc");
+    const ccBtn2 = document.getElementById("btn-mm-cc");
 
     if (blackBtn1) blackBtn1.classList.toggle("active", isBlack);
     if (blackBtn2) blackBtn2.classList.toggle("active", isBlack);
+    if (ccBtn1) ccBtn1.classList.toggle("active", !!st.subtitles_enabled);
+    if (ccBtn2) ccBtn2.classList.toggle("active", !!st.subtitles_enabled);
 
     if (dock) {
       dock.classList.toggle("hidden", !online && !isMedia && !isBlack);
+      dock.classList.toggle("media-playing", isMedia);
     }
     if (prdDot) prdDot.classList.toggle("online", online);
 
@@ -675,7 +691,11 @@
       src,
       title: item.title || "",
       media_guid: item.guid || "",
+      subtitles_url: !isAudio ? (item.subtitles_proxy_url || "") : "",
+      subtitles_enabled: !!mmState.projectorState.subtitles_enabled,
     });
+    // Minimize modal so the operator immediately sees the main screen with the Always-On-Top Video Control Bar
+    closeModal();
   }
 
   async function downloadMediaItem(item) {
@@ -699,6 +719,7 @@
           url: best.url,
           duration_formatted: item.duration_formatted || "",
           thumbnail_url: item.thumbnail_url || "",
+          subtitles_url: item.subtitles_url || "",
         };
     try {
       const res = await fetch(endpoint, {
@@ -710,6 +731,7 @@
       const saved = await res.json();
       item.downloaded = true;
       item.local_url = saved.local_url || item.local_url;
+      if (saved.subtitles_proxy_url) item.subtitles_proxy_url = saved.subtitles_proxy_url;
       item.downloaded_quality = saved.quality || best.label;
       return true;
     } catch (err) {
@@ -878,6 +900,7 @@
     setText("btn-meeting-media-label", mt("btn_multimedia"));
     setText("mm-modal-title", mt("btn_multimedia"));
     setText("btn-mm-open-projector", mt("btn_open_2nd"));
+    setText("btn-mm-cc", mt("btn_cc"));
     setText("btn-mm-hide-media", mt("btn_hide_media"));
     setText("btn-mm-blackout", mt("btn_black_screen"));
     setText("btn-mm-yeartext-toggle", mt("btn_yeartext"));
@@ -885,8 +908,10 @@
     setText("btn-mm-tab-songs", mt("btn_other_songs"));
     setText("mm-videos-heading", mt("sec_videos"));
     setText("mm-images-heading", mt("sec_images"));
+    setText("prd-btn-cc", mt("btn_cc_short"));
     setText("prd-btn-hide", mt("btn_hide_media"));
     setText("prd-btn-blackout", mt("btn_black_short"));
+    setText("prd-btn-open-panel", mt("btn_media_short"));
     setText("mm-yt-lbl-text", mt("yt_lbl_text"));
     setText("mm-yt-lbl-cite", mt("yt_lbl_cite"));
     setText("btn-mm-yt-reset", mt("yt_reset"));
@@ -914,7 +939,15 @@
     if (e.target.id === "meeting-media-modal") closeModal();
   });
 
+  function toggleProjectorSubtitles() {
+    const next = !mmState.projectorState.subtitles_enabled;
+    mmState.projectorState.subtitles_enabled = next;
+    sendProjectorCommand({ action: "subtitles", subtitles_enabled: next });
+    window.dispatchEvent(new CustomEvent("jw:subtitles-toggled", { detail: { enabled: next } }));
+  }
+
   document.getElementById("btn-mm-open-projector")?.addEventListener("click", openSecondDisplay);
+  document.getElementById("btn-mm-cc")?.addEventListener("click", toggleProjectorSubtitles);
   document.getElementById("btn-mm-hide-media")?.addEventListener("click", () => sendProjectorCommand({ action: "hide_media" }));
   document.getElementById("btn-mm-blackout")?.addEventListener("click", () => sendProjectorCommand({ action: "blackout" }));
   document.getElementById("btn-mm-yeartext-toggle")?.addEventListener("click", () => {
@@ -970,12 +1003,32 @@
     });
   });
 
-  // Floating Remote Dock controls
+  // Floating Always-On-Top Remote Dock controls
+  document.getElementById("prd-btn-cc")?.addEventListener("click", toggleProjectorSubtitles);
   document.getElementById("prd-btn-hide")?.addEventListener("click", () => sendProjectorCommand({ action: "hide_media" }));
   document.getElementById("prd-btn-blackout")?.addEventListener("click", () => sendProjectorCommand({ action: "blackout" }));
   document.getElementById("prd-btn-open-panel")?.addEventListener("click", () => openModal(mmState.articleMedia ? "article" : "songs"));
   document.getElementById("prd-btn-playpause")?.addEventListener("click", () => {
     sendProjectorCommand({ action: mmState.projectorState.paused ? "resume" : "pause" });
+  });
+  document.getElementById("prd-btn-back10")?.addEventListener("click", () => {
+    const nextTime = Math.max(0, (mmState.projectorState.current_time || 0) - 10);
+    mmState.projectorState.current_time = nextTime;
+    sendProjectorCommand({ action: "seek", current_time: nextTime });
+  });
+  document.getElementById("prd-btn-fwd10")?.addEventListener("click", () => {
+    const dur = mmState.projectorState.duration || 0;
+    const rawNext = (mmState.projectorState.current_time || 0) + 10;
+    const nextTime = dur > 0 ? Math.min(dur, rawNext) : rawNext;
+    mmState.projectorState.current_time = nextTime;
+    sendProjectorCommand({ action: "seek", current_time: nextTime });
+  });
+  window.addEventListener("jw:subtitles-toggled", (ev) => {
+    const en = !!(ev.detail && ev.detail.enabled);
+    if (mmState.projectorState.subtitles_enabled !== en) {
+      mmState.projectorState.subtitles_enabled = en;
+      sendProjectorCommand({ action: "subtitles", subtitles_enabled: en });
+    }
   });
   document.getElementById("prd-btn-mute")?.addEventListener("click", () => {
     sendProjectorCommand({ action: "mute", muted: !mmState.projectorState.muted });

@@ -108,6 +108,14 @@
       background: #000000;
       display: block;
     }
+    #proj-video::cue {
+      font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif;
+      font-size: clamp(22px, 3.2vw, 44px);
+      line-height: 1.35;
+      color: #ffffff;
+      background-color: rgba(0, 0, 0, 0.78);
+      text-shadow: 0 2px 6px rgba(0, 0, 0, 0.95);
+    }
 
     /* 4. Total Blackout Layer */
     #layer-blackout {
@@ -160,7 +168,7 @@
 
     <!-- Fullscreen Video Layer (Zero browser controls) -->
     <section id="layer-video" class="layer">
-      <video id="proj-video" playsinline preload="auto"></video>
+      <video id="proj-video" playsinline preload="auto" crossorigin="anonymous"></video>
     </section>
 
     <!-- Pure Black Screen Layer -->
@@ -192,9 +200,42 @@
       let currentVersion = 0;
       let currentMode = "yeartext";
       let currentVideoSrc = "";
+      let currentSubtitlesURL = "";
+      let subtitlesEnabled = false;
       let currentAudioSrc = "";
       let cursorTimer = null;
       let statusTimer = null;
+
+      function syncVideoSubtitles(subURL, enabled) {
+        subtitlesEnabled = !!enabled;
+        const cleanURL = subURL || "";
+        if (cleanURL !== currentSubtitlesURL) {
+          currentSubtitlesURL = cleanURL;
+          videoEl.querySelectorAll("track").forEach((tr) => tr.remove());
+          if (cleanURL) {
+            const tr = document.createElement("track");
+            tr.kind = "subtitles";
+            tr.label = "Subtitles";
+            tr.srclang = "auto";
+            tr.src = cleanURL;
+            tr.default = subtitlesEnabled;
+            videoEl.appendChild(tr);
+            tr.addEventListener("load", () => {
+              applyTrackMode();
+            });
+          }
+        }
+        applyTrackMode();
+      }
+
+      function applyTrackMode() {
+        const tracks = videoEl.textTracks;
+        if (!tracks) return;
+        for (let i = 0; i < tracks.length; i++) {
+          tracks[i].mode = subtitlesEnabled ? "showing" : "hidden";
+        }
+      }
+      videoEl.addEventListener("loadedmetadata", applyTrackMode);
 
       // ---- Cursor auto-hide ----
       function bumpCursor() {
@@ -274,8 +315,10 @@
         }
         if (currentVideoSrc) {
           videoEl.removeAttribute("src");
+          videoEl.querySelectorAll("track").forEach((tr) => tr.remove());
           videoEl.load();
           currentVideoSrc = "";
+          currentSubtitlesURL = "";
         }
         if (!audioEl.paused) {
           try { audioEl.pause(); } catch (_) {}
@@ -344,9 +387,14 @@
           if (st.src && st.src !== currentVideoSrc) {
             currentVideoSrc = st.src;
             videoEl.src = st.src;
+            syncVideoSubtitles(st.subtitles_url || "", !!st.subtitles_enabled);
             videoEl.currentTime = st.current_time || 0;
             videoEl.play().catch(() => {});
           } else {
+            syncVideoSubtitles(
+              st.subtitles_url !== undefined ? st.subtitles_url : currentSubtitlesURL,
+              typeof st.subtitles_enabled === "boolean" ? st.subtitles_enabled : subtitlesEnabled
+            );
             if (typeof st.current_time === "number" && Math.abs(videoEl.currentTime - st.current_time) > 1.2) {
               videoEl.currentTime = st.current_time;
             }
@@ -358,6 +406,9 @@
           }
           setVisibleLayer("video");
           return;
+        }
+        if (typeof st.subtitles_enabled === "boolean") {
+          subtitlesEnabled = st.subtitles_enabled;
         }
         if (mode === "audio") {
           if (!videoEl.paused) {
@@ -444,6 +495,11 @@
           const m = typeof cmd.muted === "boolean" ? cmd.muted : !videoEl.muted;
           videoEl.muted = m;
           audioEl.muted = m;
+          return;
+        }
+        if (cmd.action === "subtitles") {
+          const en = typeof cmd.subtitles_enabled === "boolean" ? cmd.subtitles_enabled : !subtitlesEnabled;
+          syncVideoSubtitles(cmd.subtitles_url || currentSubtitlesURL, en);
           return;
         }
       }
