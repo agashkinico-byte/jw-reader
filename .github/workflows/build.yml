@@ -11,8 +11,41 @@ permissions:
   contents: write
 
 jobs:
+  build-portable-windows:
+    name: Build Portable (Windows Signed Python)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12 (for build script)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Pillow (icon check)
+        run: python -m pip install --upgrade pip pillow
+
+      - name: Build Windows Portable ZIP (Embeddable Python 3.12.8)
+        run: python build_portable.py
+
+      - name: Smoke-test embedded portable runtime & paths
+        shell: pwsh
+        run: |
+          & "dist_portable\runtime\python.exe" -c "import pathlib, core.paths, main; print('UI_DIR:', core.paths.UI_DIR); print('DATA_DIR:', core.paths.DATA_DIR); assert core.paths.UI_DIR.is_dir(); assert core.paths.DATA_DIR.parent == pathlib.Path('dist_portable').resolve()"
+          if (Test-Path "dist_portable\library") { Remove-Item "dist_portable\library" -Recurse -Force }
+          Get-Item "dist\JW_Reader_Portable_Windows.zip" | Select-Object Name, Length
+
+      - name: Upload Windows Portable ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: JW_Reader_Portable_Windows
+          path: dist/JW_Reader_Portable_Windows.zip
+          if-no-files-found: error
+
   build:
-    name: Build (${{ matrix.os_label }})
+    name: Build Standalone (${{ matrix.os_label }})
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -80,7 +113,7 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    needs: build
+    needs: [build-portable-windows, build]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:

@@ -199,7 +199,8 @@ def build_release(use_cli_args: bool = False, clean: bool = True) -> Path:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Build standalone JW Reader executable")
+    parser = argparse.ArgumentParser(description="Build standalone or portable JW Reader release")
+    parser.add_argument("--portable", action="store_true", help="Build Windows Portable ZIP with signed Python Embeddable")
     parser.add_argument("--regen-icons", action="store_true", help="Force regenerate ui/icon.ico and ui/icon.png")
     parser.add_argument("--no-clean", action="store_true", help="Keep previous build/ and dist/ directories")
     parser.add_argument("--cli", action="store_true", help="Pass PyInstaller flags directly instead of JW_Reader.spec")
@@ -207,6 +208,11 @@ def main() -> int:
 
     if args.regen_icons:
         generate_icons(force=True)
+    if args.portable:
+        from build_portable import build_portable
+
+        build_portable(clean=not args.no_clean)
+        return 0
     build_release(use_cli_args=args.cli, clean=not args.no_clean)
     return 0
 

@@ -24,6 +24,11 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
 
+# Ensure application root is on sys.path (critical for Python Embeddable ._pth environments)
+_APP_ROOT = str(Path(__file__).resolve().parent)
+if _APP_ROOT not in sys.path:
+    sys.path.insert(0, _APP_ROOT)
+
 import uvicorn
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse
@@ -161,7 +166,7 @@ def auto_import_workspace_jwpubs() -> list[dict[str, Any]]:
         try:
             imported.append(db.import_jwpub(candidate))
         except Exception as exc:
-            print(f"[WARN] Could not auto-import {candidate.name}: {exc}")
+            logger.warning("Could not auto-import %s: %s", candidate.name, exc)
     return imported
 
 
