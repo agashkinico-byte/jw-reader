@@ -290,20 +290,59 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v1.0.0' }}
-          name: "JW Reader — Готовые сборки (Windows / macOS / Linux)"
+          name: "JW Reader v1.0.0 — Cross-Platform Releases (Windows / macOS / Linux)"
           prerelease: false
           make_latest: true
           body: |
-            ## ⬇ Готовые автономные сборки JW Reader / Prebuilt Releases
+            ## 🇬🇧 English — JW Reader v1.0.0
 
-            Установка Python **не требуется** — выберите файл для вашей системы:
+            **JW Reader** is a lightweight, fast, cross-platform desktop client inspired by **JW Library** for **Windows**, **macOS**, and **Linux**.  
+            No Python installation and no GitHub account are required — simply download the file for your operating system below and launch it.
 
-            - **Windows 8 / 8.1 / 10 (и Win 11 без Smart App Control):** `JW_Reader.exe` — одиночный исполняемый файл, скачал и запустил двойным кликом.
-            - **Windows 11 (со строгим Smart App Control):** `JW_Reader_Portable_Windows.zip` — портативный архив на подписанном Python, распакуйте и запустите `JW_Reader.bat`.
-            - **macOS Intel (Sierra 10.12 – Sonoma 14):** `JW_Reader_macOS_Sierra.dmg` — откройте образ и перетащите `JW_Reader.app` в папку **Applications**.
-            - **macOS Apple Silicon (M1 / M2 / M3 / M4):** `JW_Reader_macOS_Universal.dmg` — откройте образ и перетащите `JW_Reader.app` в папку **Applications**.
-            - **Linux Mint (любые ПК, включая старые 32-bit и 64-bit):** `JW_Reader_Linux_Mint_Installer.run` — разрешите выполнение в Свойствах и откройте двойным кликом: программа сама установится, создаст доверенный ярлык на Рабочем столе и запустится в быстром режиме Lite Mode (без `pip`, `venv` и интернета).
-            - **Linux (x86_64 AppImage / tar.gz):** `JW_Reader-x86_64.AppImage` или `JW_Reader-Linux-x86_64.tar.gz` (со скриптом `install_shortcut.sh`).
+            ### ⬇ Which file should I download?
+
+            | Operating System | File | How to Run |
+            | :--- | :--- | :--- |
+            | **Windows 8 / 8.1 / 10** *(and Win 11 without Smart App Control)* | **`JW_Reader.exe`** | Single standalone file — download anywhere and double-click to launch. |
+            | **Windows 11** *(strict Smart App Control enabled)* | **`JW_Reader_Portable_Windows.zip`** | Portable archive powered by official signed Python Embeddable — unzip and double-click **`JW_Reader.bat`**. |
+            | **macOS Intel** *(Sierra 10.12 – Sonoma 14)* | **`JW_Reader_macOS_Sierra.dmg`** | Open `.dmg`, drag **`JW_Reader.app`** to **Applications**. First launch: Right-click → **Open** *(Firefox 115 ESR or Chromium Legacy recommended on Sierra)*. |
+            | **macOS Apple Silicon** *(M1 / M2 / M3 / M4)* | **`JW_Reader_macOS_Universal.dmg`** | Open `.dmg`, drag **`JW_Reader.app`** to **Applications**. First launch: Right-click → **Open**. |
+            | **Linux Mint & Older PCs** *(32-bit & 64-bit)* | **`JW_Reader_Linux_Mint_Installer.run`** | Right-click → **Properties → Permissions → Allow executing file as program** → double-click. Installs offline automatically, adds a trusted Desktop shortcut, and launches in fast **Lite Mode**. |
+            | **Modern Linux** *(Ubuntu, Debian, Arch, Fedora x86_64)* | **`JW_Reader-x86_64.AppImage`** | Make executable (`chmod +x JW_Reader-x86_64.AppImage` or via Properties) and double-click to run. |
+
+            ### ✨ Key Features
+            - **Home & Daily Text:** Auto-updated Daily Text (`es26`+), **Latest Publications**, and **Latest Videos**.
+            - **Study Bible (`nwtsty`) & Research Guide (`rsg`):** Color-coded 66-book navigator, chapter MP3 audio, and clickable verse numbers opening a 3-section study drawer (*Study Notes*, *Research Guide — Current Verse*, *Research Guide — Whole Chapter*).
+            - **Congregation Meetings:** Auto-detected current week (*Life and Ministry Workbook* `mwb`, *Watchtower Study* `w`) plus essential meeting publications (`sjj`, `lmd`, `th`) with instant in-panel scripture, song + MP3, video, and cross-publication links.
+            - **Unified Library:** Searchable JW v4 online catalog with `.jwpub` downloads, categorized **Videos** (360p / 480p / 720p player + offline `.mp4`), **Audio** (songs, dramas, Bible readings + offline `.mp3`), and a **Downloaded** storage manager with language badges & filters.
+            - **Personal Study:** 5-color text highlighter, auto-saved study answer fields, personal notes, and `#tag` organization with search & tag cloud.
+            - **Multilingual, Lite Mode & Proxy:** Instant UI & content language switching (English, Russian, Spanish, German, French, and more), Light/Dark themes, fast **Lite Mode** (`--lite`) for older hardware, and built-in **HTTP / SOCKS5 proxy** support.
+
+            ---
+
+            ## 🇷🇺 Русский — JW Reader v1.0.0
+
+            **JW Reader** — лёгкий, быстрый кроссплатформенный настольный клиент в стиле **JW Library** для **Windows**, **macOS** и **Linux**.  
+            Установка Python и регистрация на GitHub **не требуются** — просто скачайте файл для вашей системы из списка ниже и запустите его.
+
+            ### ⬇ Какой файл выбрать?
+
+            | Операционная система | Файл | Как запустить |
+            | :--- | :--- | :--- |
+            | **Windows 8 / 8.1 / 10** *(и Win 11 без Smart App Control)* | **`JW_Reader.exe`** | Один автономный файл — скачайте в любую папку и запустите двойным кликом. |
+            | **Windows 11** *(со строгим Smart App Control)* | **`JW_Reader_Portable_Windows.zip`** | Портативный архив на базе официального подписанного Python Embeddable — распакуйте и запустите **`JW_Reader.bat`**. |
+            | **macOS Intel** *(от Sierra 10.12 до Sonoma 14)* | **`JW_Reader_macOS_Sierra.dmg`** | Откройте `.dmg` и перетащите **`JW_Reader.app`** в **Applications (Программы)**. Первый запуск: Правый клик → **Открыть** *(на Sierra рекомендуется Firefox 115 ESR или Chromium Legacy)*. |
+            | **macOS Apple Silicon** *(M1 / M2 / M3 / M4)* | **`JW_Reader_macOS_Universal.dmg`** | Откройте `.dmg` и перетащите **`JW_Reader.app`** в **Applications (Программы)**. Первый запуск: Правый клик → **Открыть**. |
+            | **Linux Mint и старые ПК** *(32-bit и 64-bit)* | **`JW_Reader_Linux_Mint_Installer.run`** | Правый клик → **Свойства → Права → «Разрешить выполнение файла как программы»** → двойной клик. Программа сама установится без интернета, создаст доверенный ярлык на Рабочем столе и запустится в быстром **Lite Mode**. |
+            | **Современный Linux** *(Ubuntu, Debian, Arch, Fedora x86_64)* | **`JW_Reader-x86_64.AppImage`** | Сделайте файл исполняемым (`chmod +x JW_Reader-x86_64.AppImage` или через Свойства) и запустите двойным кликом. |
+
+            ### ✨ Основные возможности
+            - **Главная и Текст на день:** автообновляемый «Текст на день» (`es26` и др.), ленты **«Последние публикации»** и **«Последние видео»**.
+            - **Учебная Библия (`nwtsty`) и Путеводитель (`rsg`):** сетка из 66 книг с цветовой кодировкой, аудиочтение глав и кликабельные номера стихов с 3-блочной панелью (*Учебные примечания*, *Путеводитель — текущий стих*, *Путеводитель — вся глава*).
+            - **Встречи собрания:** автоопределение текущей недели («Жизнь и служение» `mwb`, «Сторожевая башня» `w`), пособия `sjj`, `lmd`, `th`, мгновенное открытие стихов, песен с MP3, видеороликов и ссылок на другие публикации прямо в правой панели.
+            - **Единая Библиотека:** онлайн-каталог JW v4 с поиском и загрузкой `.jwpub`, разделы **Видео** (плеер 360p / 480p / 720p + сохранение `.mp4`), **Аудио** (песни, постановки, чтение Библии + сохранение `.mp3`) и менеджер **Загруженных файлов** с фильтрами по языку.
+            - **Личное изучение:** 5-цветный маркер выделения текста, автосохранение ответов в полях для изучения, заметки и система тегов `#tags` с поиском и облаком тегов.
+            - **Мультиязычность, Lite Mode и прокси:** переключение языков интерфейса и контента (`English`, `Русский`, `Español`, `Deutsch`, `Français` и др.), светлая/тёмная тема, облегчённый режим **Lite Mode** (`--lite`) для старых ПК и встроенная поддержка **HTTP / SOCKS5 прокси**.
           files: |
             release-assets/JW_Reader.exe
             release-assets/JW_Reader_Portable_Windows.zip
@@ -311,4 +350,3 @@ jobs:
             release-assets/JW_Reader_macOS_Universal.dmg
             release-assets/JW_Reader_Linux_Mint_Installer.run
             release-assets/JW_Reader-x86_64.AppImage
-            release-assets/JW_Reader-Linux-x86_64.tar.gz
