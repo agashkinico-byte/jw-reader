@@ -1,4 +1,4 @@
-name: Build & Release JW Reader (Windows, macOS & Linux)
+name: Build & Release JW Reader (Pure Go — Windows / macOS / Linux)
 
 on:
   push:
@@ -11,342 +11,150 @@ permissions:
   contents: write
 
 jobs:
-  build-portable-windows:
-    name: Build Windows Portable (ZIP)
-    runs-on: windows-latest
+  build-go-binaries:
+    name: Cross-Compile Pure-Go Binaries (CGO_ENABLED=0)
+    runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Python 3.12 (for build script)
-        uses: actions/setup-python@v5
+      - name: Set up Go
+        uses: actions/setup-go@v5
         with:
-          python-version: "3.12"
+          go-version-file: go.mod
+          cache: true
 
-      - name: Install Pillow (icon check)
-        run: python -m pip install --upgrade pip pillow
-
-      - name: Build Windows Portable ZIP (Embeddable Python 3.12.8)
-        run: python build_portable.py
-
-      - name: Smoke-test embedded portable runtime & paths
-        shell: pwsh
+      - name: Vet & test pure-Go backend
+        env:
+          CGO_ENABLED: "0"
+          GOTOOLCHAIN: auto
         run: |
-          & "dist_portable\runtime\python.exe" -c "import pathlib, core.paths, main; print('UI_DIR:', core.paths.UI_DIR); print('DATA_DIR:', core.paths.DATA_DIR); assert core.paths.UI_DIR.is_dir(); assert core.paths.DATA_DIR.parent == pathlib.Path('dist_portable').resolve()"
-          if (Test-Path "dist_portable\library") { Remove-Item "dist_portable\library" -Recurse -Force }
-          Get-Item "dist\JW_Reader_Portable_Windows.zip" | Select-Object Name, Length
+          go vet ./...
+          go test -v ./internal/downloader
 
-      - name: Upload Windows Portable ZIP artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: JW_Reader_Portable_Windows
-          path: dist/JW_Reader_Portable_Windows.zip
-          if-no-files-found: error
-
-  build-windows-exe:
-    name: Build Windows Standalone EXE (Win 8/8.1/10/11)
-    runs-on: windows-latest
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python 3.10 (Windows 8 / 8.1 / 10 / 11 compatibility)
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.10"
-          cache: "pip"
-
-      - name: Install Python dependencies & PyInstaller
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt pyinstaller pillow
-
-      - name: Build single-file JW_Reader.exe (--onefile --noconsole)
-        run: python build.py
-
-      - name: Verify JW_Reader.exe
-        shell: pwsh
-        run: Get-Item "dist\JW_Reader.exe" | Select-Object Name, Length
-
-      - name: Upload Windows EXE artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: JW_Reader-Windows-EXE
-          path: dist/JW_Reader.exe
-          if-no-files-found: error
-
-  build-macos-sierra:
-    name: Build macOS Sierra–Sonoma Intel (DMG)
-    runs-on: macos-15-intel
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Build self-contained JW_Reader_macOS_Sierra.dmg
-        shell: bash
-        run: |
-          sed -i '' 's/\r$//' build_macos_sierra.sh || true
-          chmod +x build_macos_sierra.sh
-          ./build_macos_sierra.sh
-
-      - name: Upload macOS Sierra Intel DMG artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: JW_Reader_macOS_Sierra
-          path: dist/JW_Reader_macOS_Sierra.dmg
-          if-no-files-found: error
-
-  build-macos-universal:
-    name: Build macOS Apple Silicon (DMG)
-    runs-on: macos-latest
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Build self-contained JW_Reader_macOS_Universal.dmg
-        shell: bash
-        run: |
-          sed -i '' 's/\r$//' build_macos_sierra.sh || true
-          chmod +x build_macos_sierra.sh
-          ./build_macos_sierra.sh --universal
-
-      - name: Upload macOS Universal DMG artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: JW_Reader_macOS_Universal
-          path: dist/JW_Reader_macOS_Universal.dmg
-          if-no-files-found: error
-
-  build-linux:
-    name: Build Linux AppImage & tar.gz (Ubuntu 22.04 / glibc 2.35)
-    runs-on: ubuntu-22.04
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python 3.10
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.10"
-          cache: "pip"
-
-      - name: Install core Python dependencies & PyInstaller (no GTK / Qt / WebKit)
-        run: |
-          python -m pip install --upgrade pip
-          grep -vi '^pywebview' requirements.txt > requirements_linux.txt
-          pip install -r requirements_linux.txt pyinstaller pillow
-
-      - name: Build lean Linux binary (excluding GTK/Qt/tkinter/webview)
-        run: python build.py
-
-      - name: Package JW_Reader-x86_64.AppImage & JW_Reader-Linux-x86_64.tar.gz
-        shell: bash
+      - name: Cross-compile all 5 standalone binaries (CGO_ENABLED=0)
+        env:
+          CGO_ENABLED: "0"
+          GOTOOLCHAIN: auto
         run: |
           set -euo pipefail
-          chmod +x dist/JW_Reader
+          mkdir -p dist
 
-          # 1. Create AppDir structure for AppImage
-          APPDIR="build/JW_Reader.AppDir"
-          rm -rf "$APPDIR"
-          mkdir -p "$APPDIR/usr/bin"
-          cp dist/JW_Reader "$APPDIR/usr/bin/JW_Reader"
-          cp ui/icon.png "$APPDIR/jw-reader.png"
-          ln -sf jw-reader.png "$APPDIR/.DirIcon"
+          echo "Building windows/amd64..."
+          GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w -H=windowsgui" \
+            -o dist/jw-reader-windows-amd64.exe ./cmd/jw-reader
 
-          cat > "$APPDIR/jw-reader.desktop" << 'EOF'
-          [Desktop Entry]
-          Type=Application
-          Name=JW Reader
-          Comment=Lightweight cross-platform JW Library reader
-          Exec=JW_Reader
-          Icon=jw-reader
-          Categories=Education;Office;Utility;
-          Terminal=false
-          EOF
+          echo "Building linux/386..."
+          GOOS=linux GOARCH=386 go build -trimpath -ldflags="-s -w" \
+            -o dist/jw-reader-linux-386 ./cmd/jw-reader
 
-          cat > "$APPDIR/AppRun" << 'EOF'
-          #!/usr/bin/env bash
-          HERE="$(dirname "$(readlink -f "${0}")")"
-          exec "$HERE/usr/bin/JW_Reader" "$@"
-          EOF
-          chmod +x "$APPDIR/AppRun"
+          echo "Building linux/amd64..."
+          GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" \
+            -o dist/jw-reader-linux-amd64 ./cmd/jw-reader
 
-          curl -fSL -o build/appimagetool-x86_64.AppImage \
-            "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
-          chmod +x build/appimagetool-x86_64.AppImage
+          echo "Building darwin/amd64 (macOS Sierra 10.12+ Intel)..."
+          GOOS=darwin GOARCH=amd64 MACOSX_DEPLOYMENT_TARGET=10.12 go build -trimpath -ldflags="-s -w" \
+            -o dist/jw-reader-darwin-amd64 ./cmd/jw-reader
 
-          ARCH=x86_64 ./build/appimagetool-x86_64.AppImage --appimage-extract-and-run \
-            "$APPDIR" dist/JW_Reader-x86_64.AppImage
-          chmod +x dist/JW_Reader-x86_64.AppImage
+          echo "Building darwin/arm64 (macOS Apple Silicon M1-M4)..."
+          GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags="-s -w" \
+            -o dist/jw-reader-darwin-arm64 ./cmd/jw-reader
 
-          # 2. Create portable tar.gz bundle with 1-click Start Menu shortcut installer
-          TAR_STAGE="build/JW_Reader_Linux"
-          rm -rf "$TAR_STAGE"
-          mkdir -p "$TAR_STAGE"
-          cp dist/JW_Reader "$TAR_STAGE/JW_Reader"
-          cp ui/icon.png "$TAR_STAGE/jw-reader.png"
-          chmod +x "$TAR_STAGE/JW_Reader"
+          chmod +x dist/jw-reader-linux-386 dist/jw-reader-linux-amd64 \
+            dist/jw-reader-darwin-amd64 dist/jw-reader-darwin-arm64
 
-          cat > "$TAR_STAGE/install_shortcut.sh" << 'EOF'
-          #!/usr/bin/env bash
-          set -e
-          APP_DIR="$(cd "$(dirname "$0")" && pwd)"
-          chmod +x "$APP_DIR/JW_Reader"
+          ls -lh dist/
 
-          ICON_DIR="$HOME/.local/share/icons/hicolor/256x256/apps"
-          DESKTOP_DIR="$HOME/.local/share/applications"
-          mkdir -p "$ICON_DIR" "$DESKTOP_DIR"
-
-          cp "$APP_DIR/jw-reader.png" "$ICON_DIR/jw-reader.png"
-
-          cat > "$DESKTOP_DIR/jw-reader.desktop" << DESK
-          [Desktop Entry]
-          Type=Application
-          Name=JW Reader
-          Comment=Lightweight cross-platform JW Library reader
-          Exec="$APP_DIR/JW_Reader"
-          Path=$APP_DIR
-          Icon=$ICON_DIR/jw-reader.png
-          Categories=Education;Office;Utility;
-          Terminal=false
-          DESK
-          chmod +x "$DESKTOP_DIR/jw-reader.desktop"
-          if command -v update-desktop-database >/dev/null 2>&1; then
-            update-desktop-database "$DESKTOP_DIR" || true
-          fi
-          echo "[OK] JW Reader shortcut added to your Applications / Start Menu!"
-          EOF
-          chmod +x "$TAR_STAGE/install_shortcut.sh"
-
-          tar -czf dist/JW_Reader-Linux-x86_64.tar.gz -C build JW_Reader_Linux
-          ls -lh dist/JW_Reader-x86_64.AppImage dist/JW_Reader-Linux-x86_64.tar.gz
-
-      - name: Upload Linux AppImage artifact
+      - name: Upload built binaries artifact
         uses: actions/upload-artifact@v4
         with:
-          name: JW_Reader-Linux-AppImage
-          path: dist/JW_Reader-x86_64.AppImage
-          if-no-files-found: error
-
-      - name: Upload Linux tar.gz artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: JW_Reader-Linux-TarGz
-          path: dist/JW_Reader-Linux-x86_64.tar.gz
-          if-no-files-found: error
-
-  build-linux-mint-installer:
-    name: Build Linux Mint One-Click Installer (.run, 32/64-bit)
-    runs-on: ubuntu-22.04
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python 3.10
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.10"
-
-      - name: Build self-extracting JW_Reader_Linux_Mint_Installer.run
-        shell: bash
-        run: |
-          sed -i 's/\r$//' build_linux_mint_installer.sh || true
-          chmod +x build_linux_mint_installer.sh
-          ./build_linux_mint_installer.sh
-
-      - name: Upload Linux Mint Installer artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: JW_Reader_Linux_Mint_Installer
-          path: dist/JW_Reader_Linux_Mint_Installer.run
+          name: jw-reader-go-binaries
+          path: dist/jw-reader-*
           if-no-files-found: error
 
   publish-release:
     name: Publish GitHub Release
-    needs: [build-windows-exe, build-portable-windows, build-macos-sierra, build-macos-universal, build-linux, build-linux-mint-installer]
+    needs: [build-go-binaries]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: write
 
     steps:
-      - name: Download all build artifacts
+      - name: Download built binaries
         uses: actions/download-artifact@v4
         with:
+          name: jw-reader-go-binaries
           path: release-assets
-          merge-multiple: true
 
       - name: Verify release files
-        shell: bash
         run: ls -lh release-assets/
 
       - name: Publish Release to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v1.0.0' }}
-          name: "JW Reader v1.0.0 — Cross-Platform Releases (Windows / macOS / Linux)"
+          name: "JW Reader v1.0.0 — Pure Go Standalone Releases (Windows / macOS / Linux)"
           prerelease: false
           make_latest: true
           body: |
-            ## 🇬🇧 English — JW Reader v1.0.0
+            ## 🇬🇧 English — JW Reader v1.0.0 (Pure Go, Single File, ~12 MB)
 
-            **JW Reader** is a lightweight, fast, cross-platform desktop client inspired by **JW Library** for **Windows**, **macOS**, and **Linux**.  
-            No Python installation and no GitHub account are required — simply download the file for your operating system below and launch it.
+            **JW Reader** is an ultra-lightweight, standalone cross-platform desktop client inspired by **JW Library** for **Windows**, **macOS**, and **Linux** — built in pure **Go (`CGO_ENABLED=0`)** with embedded UI and SQLite.  
+            No Python, no runtime, no installation, and no GitHub account required — just download one file for your OS below and launch it!
 
             ### ⬇ Which file should I download?
 
             | Operating System | File | How to Run |
             | :--- | :--- | :--- |
-            | **Windows 8 / 8.1 / 10** *(and Win 11 without Smart App Control)* | **`JW_Reader.exe`** | Single standalone file — download anywhere and double-click to launch. |
-            | **Windows 11** *(strict Smart App Control enabled)* | **`JW_Reader_Portable_Windows.zip`** | Portable archive powered by official signed Python Embeddable — unzip and double-click **`JW_Reader.bat`**. |
-            | **macOS Intel** *(Sierra 10.12 – Sonoma 14)* | **`JW_Reader_macOS_Sierra.dmg`** | Open `.dmg`, drag **`JW_Reader.app`** to **Applications**. First launch: Right-click → **Open** *(Firefox 115 ESR or Chromium Legacy recommended on Sierra)*. |
-            | **macOS Apple Silicon** *(M1 / M2 / M3 / M4)* | **`JW_Reader_macOS_Universal.dmg`** | Open `.dmg`, drag **`JW_Reader.app`** to **Applications**. First launch: Right-click → **Open**. |
-            | **Linux Mint & Older PCs** *(32-bit & 64-bit)* | **`JW_Reader_Linux_Mint_Installer.run`** | Right-click → **Properties → Permissions → Allow executing file as program** → double-click. Installs offline automatically, adds a trusted Desktop shortcut, and launches in fast **Lite Mode**. |
-            | **Modern Linux** *(Ubuntu, Debian, Arch, Fedora x86_64)* | **`JW_Reader-x86_64.AppImage`** | Make executable (`chmod +x JW_Reader-x86_64.AppImage` or via Properties) and double-click to run. |
+            | **Windows** *(8 / 8.1 / 10 / 11, 64-bit)* | **`jw-reader-windows-amd64.exe`** | Download anywhere and double-click to launch. |
+            | **Linux (64-bit)** *(Ubuntu, Mint, Debian, Arch, Fedora)* | **`jw-reader-linux-amd64`** | Make executable (`chmod +x jw-reader-linux-amd64` or via Properties) and double-click. Zero GLIBC issues! |
+            | **Linux (32-bit / Older PCs)** *(Linux Mint / Debian 32-bit)* | **`jw-reader-linux-386`** | Make executable (`chmod +x jw-reader-linux-386`) and run *(add `--lite` for ultra-fast Lite Mode on older hardware)*. |
+            | **macOS Intel** *(Sierra 10.12 – Sonoma 14)* | **`jw-reader-darwin-amd64`** | Make executable (`chmod +x jw-reader-darwin-amd64`) and run via Right-click → **Open**. |
+            | **macOS Apple Silicon** *(M1 / M2 / M3 / M4)* | **`jw-reader-darwin-arm64`** | Make executable (`chmod +x jw-reader-darwin-arm64`) and run via Right-click → **Open**. |
 
             ### ✨ Key Features
+            - **Meeting Multimedia Panel & Second-Display Projector (`/projector`):**
+              - **Multimedia Panel** inside any Watchtower (`w`) or Life & Ministry (`mwb`) article listing all high-resolution images, videos, and songs in meeting order with one-click **Download All Meeting Media**.
+              - **Other Songs (`sjjm` / `sjjc`):** Instant picker for songs `1–164` with format switcher (**Video with Lyrics** / **Instrumental** / **Vocal**).
+              - **Second Display (`projector.html`):** Clean fullscreen presentation window with auto-hidden cursor, automatic secondary-monitor detection (`window.getScreenDetails()` + F11 fallback), dual sync (`BroadcastChannel` + Go SSE), **Yeartext** idle screen (auto-extracted from `es` or customizable with font-size slider), auto-return to Yeartext after video ends, and **Black Screen** toggle.
             - **Home & Daily Text:** Auto-updated Daily Text (`es26`+), **Latest Publications**, and **Latest Videos**.
-            - **Study Bible (`nwtsty`) & Research Guide (`rsg`):** Color-coded 66-book navigator, chapter MP3 audio, and clickable verse numbers opening a 3-section study drawer (*Study Notes*, *Research Guide — Current Verse*, *Research Guide — Whole Chapter*).
-            - **Congregation Meetings:** Auto-detected current week (*Life and Ministry Workbook* `mwb`, *Watchtower Study* `w`) plus essential meeting publications (`sjj`, `lmd`, `th`) with instant in-panel scripture, song + MP3, video, and cross-publication links.
-            - **Unified Library:** Searchable JW v4 online catalog with `.jwpub` downloads, categorized **Videos** (360p / 480p / 720p player + offline `.mp4`), **Audio** (songs, dramas, Bible readings + offline `.mp3`), and a **Downloaded** storage manager with language badges & filters.
-            - **Personal Study:** 5-color text highlighter, auto-saved study answer fields, personal notes, and `#tag` organization with search & tag cloud.
-            - **Multilingual, Lite Mode & Proxy:** Instant UI & content language switching (English, Russian, Spanish, German, French, and more), Light/Dark themes, fast **Lite Mode** (`--lite`) for older hardware, and built-in **HTTP / SOCKS5 proxy** support.
+            - **Study Bible (`nwtsty`) & 3-Block Research Guide (`rsg`):** 66-book navigator, chapter MP3 audio, and clickable verse numbers opening *Study Notes*, *Research Guide — Current Verse*, and *Research Guide — Whole Chapter*.
+            - **Unified Library & Catalog v4:** Streaming `catalog.db.gz` sync, `.jwpub` downloads, categorized **Videos** (`360p–720p` + offline `.mp4`), **Audio** (`MP3` offline), and **Downloaded** manager.
+            - **Personal Study:** 5-color highlighter, auto-saved study answer fields, notes, and `#tags`.
+            - **Multilingual & Proxy:** Instant language switching (`English`, `Русский`, `Español`, `Deutsch`, `Français` + more), Light/Dark theme, and built-in **HTTP / SOCKS5 proxy**.
 
             ---
 
-            ## 🇷🇺 Русский — JW Reader v1.0.0
+            ## 🇷🇺 Русский — JW Reader v1.0.0 (чистый Go, один файл ~12 МБ)
 
-            **JW Reader** — лёгкий, быстрый кроссплатформенный настольный клиент в стиле **JW Library** для **Windows**, **macOS** и **Linux**.  
-            Установка Python и регистрация на GitHub **не требуются** — просто скачайте файл для вашей системы из списка ниже и запустите его.
+            **JW Reader** — сверхлёгкий автономный кроссплатформенный клиент в стиле **JW Library** для **Windows**, **macOS** и **Linux**, написанный на чистом **Go (`CGO_ENABLED=0`)** со встроенным интерфейсом и SQLite.  
+            Не требует установки Python, библиотек или регистрации на GitHub — просто скачайте один файл под вашу ОС и сразу запускайте!
 
             ### ⬇ Какой файл выбрать?
 
             | Операционная система | Файл | Как запустить |
             | :--- | :--- | :--- |
-            | **Windows 8 / 8.1 / 10** *(и Win 11 без Smart App Control)* | **`JW_Reader.exe`** | Один автономный файл — скачайте в любую папку и запустите двойным кликом. |
-            | **Windows 11** *(со строгим Smart App Control)* | **`JW_Reader_Portable_Windows.zip`** | Портативный архив на базе официального подписанного Python Embeddable — распакуйте и запустите **`JW_Reader.bat`**. |
-            | **macOS Intel** *(от Sierra 10.12 до Sonoma 14)* | **`JW_Reader_macOS_Sierra.dmg`** | Откройте `.dmg` и перетащите **`JW_Reader.app`** в **Applications (Программы)**. Первый запуск: Правый клик → **Открыть** *(на Sierra рекомендуется Firefox 115 ESR или Chromium Legacy)*. |
-            | **macOS Apple Silicon** *(M1 / M2 / M3 / M4)* | **`JW_Reader_macOS_Universal.dmg`** | Откройте `.dmg` и перетащите **`JW_Reader.app`** в **Applications (Программы)**. Первый запуск: Правый клик → **Открыть**. |
-            | **Linux Mint и старые ПК** *(32-bit и 64-bit)* | **`JW_Reader_Linux_Mint_Installer.run`** | Правый клик → **Свойства → Права → «Разрешить выполнение файла как программы»** → двойной клик. Программа сама установится без интернета, создаст доверенный ярлык на Рабочем столе и запустится в быстром **Lite Mode**. |
-            | **Современный Linux** *(Ubuntu, Debian, Arch, Fedora x86_64)* | **`JW_Reader-x86_64.AppImage`** | Сделайте файл исполняемым (`chmod +x JW_Reader-x86_64.AppImage` или через Свойства) и запустите двойным кликом. |
+            | **Windows** *(8 / 8.1 / 10 / 11, 64-bit)* | **`jw-reader-windows-amd64.exe`** | Скачайте в любую папку и запустите двойным кликом. |
+            | **Linux (64-bit)** *(Linux Mint, Ubuntu, Debian, Arch, Fedora)* | **`jw-reader-linux-amd64`** | Разрешите выполнение (`chmod +x jw-reader-linux-amd64` или через Свойства → Права) и запустите двойным кликом. Без ошибок `GLIBC`! |
+            | **Linux (32-bit / старые ПК)** *(Linux Mint / Debian 32-bit)* | **`jw-reader-linux-386`** | Разрешите выполнение (`chmod +x jw-reader-linux-386`) и запустите *(можно добавить флаг `--lite` для быстрого режима на слабых ПК)*. |
+            | **macOS Intel** *(от Sierra 10.12 до Sonoma 14)* | **`jw-reader-darwin-amd64`** | Сделайте файл исполняемым (`chmod +x jw-reader-darwin-amd64`) и откройте через Правый клик → **Открыть**. |
+            | **macOS Apple Silicon** *(M1 / M2 / M3 / M4)* | **`jw-reader-darwin-arm64`** | Сделайте файл исполняемым (`chmod +x jw-reader-darwin-arm64`) и откройте через Правый клик → **Открыть**. |
 
             ### ✨ Основные возможности
-            - **Главная и Текст на день:** автообновляемый «Текст на день» (`es26` и др.), ленты **«Последние публикации»** и **«Последние видео»**.
-            - **Учебная Библия (`nwtsty`) и Путеводитель (`rsg`):** сетка из 66 книг с цветовой кодировкой, аудиочтение глав и кликабельные номера стихов с 3-блочной панелью (*Учебные примечания*, *Путеводитель — текущий стих*, *Путеводитель — вся глава*).
-            - **Встречи собрания:** автоопределение текущей недели («Жизнь и служение» `mwb`, «Сторожевая башня» `w`), пособия `sjj`, `lmd`, `th`, мгновенное открытие стихов, песен с MP3, видеороликов и ссылок на другие публикации прямо в правой панели.
-            - **Единая Библиотека:** онлайн-каталог JW v4 с поиском и загрузкой `.jwpub`, разделы **Видео** (плеер 360p / 480p / 720p + сохранение `.mp4`), **Аудио** (песни, постановки, чтение Библии + сохранение `.mp3`) и менеджер **Загруженных файлов** с фильтрами по языку.
-            - **Личное изучение:** 5-цветный маркер выделения текста, автосохранение ответов в полях для изучения, заметки и система тегов `#tags` с поиском и облаком тегов.
-            - **Мультиязычность, Lite Mode и прокси:** переключение языков интерфейса и контента (`English`, `Русский`, `Español`, `Deutsch`, `Français` и др.), светлая/тёмная тема, облегчённый режим **Lite Mode** (`--lite`) для старых ПК и встроенная поддержка **HTTP / SOCKS5 прокси**.
+            - **Панель «Мультимедиа» для встреч и второй монитор (`/projector`):**
+              - Кнопка **«Мультимедиа»** в шапке любой статьи «Сторожевой башни» или программы «Жизнь и служение» — сетка всех фото, видео и песен встречи с кнопкой **«Скачать все медиа к встрече»**.
+              - **«Другие песни» (`sjjm` / `sjjc`):** быстрый выбор песни по номеру (`1–164`) с переключением формата (**Видео с текстом** / **Инструментал** / **Вокал**).
+              - **Второй монитор (`projector.html`):** чистый полноэкранный режим без кнопок и курсора, автоопределение второго экрана (`window.getScreenDetails()` + резерв F11), двойная синхронизация (`BroadcastChannel` + Go SSE), заставка с **Годовым текстом** (автоматически из `es` или редактируется вручную с настройкой шрифта), автовозврат к годовому тексту после видео и кнопка **«Чёрный экран»**.
+            - **Главная и Текст на день:** автообновляемый «Текст на день» (`es26`+), ленты **«Последние публикации»** и **«Последние видео»**.
+            - **Учебная Библия (`nwtsty`) и 3-блочный Путеводитель (`rsg`):** 66 книг, аудио глав и кликабельные номера стихов с учебными примечаниями и ссылками Путеводителя.
+            - **Единая Библиотека и Каталог v4:** быстрая потоковая синхронизация `catalog.db.gz`, загрузка `.jwpub`, разделы **Видео** (`360p–720p` + офлайн `.mp4`), **Аудио** (офлайн `.mp3`) и менеджер **Загруженных файлов**.
+            - **Личное изучение:** 5-цветный маркер, автосохранение ответов в полях, заметки и теги `#tags`.
+            - **Мультиязычность и прокси:** мгновенное переключение языков (`English`, `Русский`, `Español`, `Deutsch`, `Français` и др.), светлая/тёмная тема и встроенная поддержка **HTTP / SOCKS5 прокси**.
           files: |
-            release-assets/JW_Reader.exe
-            release-assets/JW_Reader_Portable_Windows.zip
-            release-assets/JW_Reader_macOS_Sierra.dmg
-            release-assets/JW_Reader_macOS_Universal.dmg
-            release-assets/JW_Reader_Linux_Mint_Installer.run
-            release-assets/JW_Reader-x86_64.AppImage
+            release-assets/jw-reader-windows-amd64.exe
+            release-assets/jw-reader-linux-amd64
+            release-assets/jw-reader-linux-386
+            release-assets/jw-reader-darwin-amd64
+            release-assets/jw-reader-darwin-arm64

@@ -1,9 +1,9 @@
 # JW Reader
 
-## 🇬🇧 English — JW Reader v1.0.0
+## 🇬🇧 English — JW Reader v1.0.0 (Pure Go, Standalone ~12 MB)
 
-A lightweight, fast, cross-platform desktop client inspired by **JW Library** for **Windows**, **macOS** (including older Intel Macs from macOS Sierra 10.12+), and **Linux** (32-bit & 64-bit).  
-No Python installation and no GitHub account are required — simply download the prebuilt package for your operating system below.
+An ultra-lightweight, standalone cross-platform desktop client inspired by **JW Library** for **Windows**, **macOS** (Intel Sierra 10.12+ & Apple Silicon M1–M4), and **Linux** (32-bit & 64-bit) — powered by pure **Go (`CGO_ENABLED=0`)** with embedded UI and SQLite.  
+No Python, no installation, and no GitHub account required — just download one file for your OS below and launch it.
 
 ### ⬇ Download Latest Release
 
@@ -11,35 +11,32 @@ No Python installation and no GitHub account are required — simply download th
 
 | Operating System | File | Quick Start |
 | :--- | :--- | :--- |
-| **Windows 8 / 8.1 / 10** *(and Win 11 without Smart App Control)* | [`JW_Reader.exe`](https://github.com/agashkinico-byte/jw-reader/releases/latest) | Download the single standalone file anywhere.<br>Double-click **`JW_Reader.exe`** to launch. |
-| **Windows 11** *(strict Smart App Control)* | [`JW_Reader_Portable_Windows.zip`](https://github.com/agashkinico-byte/jw-reader/releases/latest) | Unzip the archive powered by official signed Python Embeddable.<br>Double-click **`JW_Reader.bat`** to launch. |
-| **macOS Intel** *(Sierra 10.12 – Sonoma 14)* | [`JW_Reader_macOS_Sierra.dmg`](https://github.com/agashkinico-byte/jw-reader/releases/latest) | Open `.dmg` and drag **`JW_Reader.app`** to **Applications**.<br>First launch: Right-click → **Open** *(Firefox 115 ESR or Chromium Legacy recommended on Sierra)*. |
-| **macOS Apple Silicon** *(M1 / M2 / M3 / M4)* | [`JW_Reader_macOS_Universal.dmg`](https://github.com/agashkinico-byte/jw-reader/releases/latest) | Open `.dmg` and drag **`JW_Reader.app`** to **Applications**.<br>First launch: Right-click → **Open**. |
-| **Linux Mint & Older PCs** *(32-bit & 64-bit)* | [`JW_Reader_Linux_Mint_Installer.run`](https://github.com/agashkinico-byte/jw-reader/releases/latest) | Right-click → **Properties → Permissions → Allow executing file as program**.<br>Double-click — installs offline automatically, creates a trusted Desktop shortcut, and launches in fast **Lite Mode**. |
-| **Modern Linux** *(Ubuntu, Debian, Arch, Fedora x86_64)* | [`JW_Reader-x86_64.AppImage`](https://github.com/agashkinico-byte/jw-reader/releases/latest) | Make executable (`chmod +x JW_Reader-x86_64.AppImage` or via Properties).<br>Double-click to run. |
+| **Windows** *(8 / 8.1 / 10 / 11, 64-bit)* | [`jw-reader-windows-amd64.exe`](https://github.com/agashkinico-byte/jw-reader/releases/latest) | Download anywhere and double-click to launch. |
+| **Linux (64-bit)** *(Mint, Ubuntu, Debian, Arch, Fedora)* | [`jw-reader-linux-amd64`](https://github.com/agashkinico-byte/jw-reader/releases/latest) | Make executable (`chmod +x jw-reader-linux-amd64` or via Properties) and double-click. |
+| **Linux (32-bit / Older PCs)** | [`jw-reader-linux-386`](https://github.com/agashkinico-byte/jw-reader/releases/latest) | Make executable (`chmod +x jw-reader-linux-386`) and run (`--lite` for fast Lite Mode). |
+| **macOS Intel** *(Sierra 10.12 – Sonoma 14)* | [`jw-reader-darwin-amd64`](https://github.com/agashkinico-byte/jw-reader/releases/latest) | `chmod +x jw-reader-darwin-amd64` → Right-click → **Open**. |
+| **macOS Apple Silicon** *(M1 / M2 / M3 / M4)* | [`jw-reader-darwin-arm64`](https://github.com/agashkinico-byte/jw-reader/releases/latest) | `chmod +x jw-reader-darwin-arm64` → Right-click → **Open**. |
 
 ### ✨ Features
+- **Meeting Multimedia Panel & Second-Display Projector (`/projector`):** Instant grid of all article images, meeting videos, and songs with **Download All Meeting Media**, fast **Other Songs (`1–164`)** picker (**Video with Lyrics** / **Instrumental** / **Vocal**), auto-detected secondary screen (`window.getScreenDetails()` + F11 fallback), smooth **Yeartext** idle screen (auto from `es` or custom editable), auto-return after video playback, and **Black Screen** toggle.
 - **Home & Daily Text:** Auto-updated **Daily Text** (`es26`+), **Latest Publications**, and **Latest Videos**.
-- **Study Bible (`nwtsty`) & Research Guide (`rsg`):** Color-coded 66-book navigator, chapter MP3 audio playback, and clickable verse numbers opening a 3-section study drawer (*Study Notes*, *Research Guide — Current Verse*, *Research Guide — Whole Chapter*).
-- **Congregation Meetings:** Auto-detected current week (*Life and Ministry Workbook* `mwb`, *Watchtower Study* `w`) plus essential meeting publications (`sjj`, `lmd`, `th`) with instant in-panel scripture, song + MP3, video, and publication links.
-- **Unified Library:** Searchable JW v4 online catalog with `.jwpub` downloads, categorized **Videos** (360p / 480p / 720p player + offline `.mp4`), **Audio** (songs, dramas, Bible readings + offline `.mp3`), and a **Downloaded** storage manager with language badges & filters.
-- **Personal Study:** 5-color text highlighter, auto-saved study answer fields, personal notes, and `#tag` organization with search & tag cloud.
-- **Multilingual, Lite Mode & Proxy:** Instant UI & content language switching (English default, Russian, Spanish, German, French, and more), Light/Dark themes, fast **Lite Mode** (`--lite`) for older PCs, and built-in **HTTP / SOCKS5 proxy** support.
+- **Study Bible (`nwtsty`) & 3-Block Research Guide (`rsg`):** 66-book navigator, chapter MP3 audio, and clickable verse numbers opening *Study Notes*, *Research Guide — Current Verse*, and *Research Guide — Whole Chapter*.
+- **Unified Library & Catalog v4:** Streaming `catalog.db.gz` sync, `.jwpub` downloads, categorized **Videos** (`360p–720p` + offline `.mp4`), **Audio** (`MP3` offline), and **Downloaded** storage manager.
+- **Personal Study:** 5-color text highlighter, auto-saved study answer fields, notes, and `#tags`.
+- **Multilingual & Proxy:** Instant UI & content language switching (`English`, `Русский`, `Español`, `Deutsch`, `Français`, etc.), Light/Dark themes, `--lite` mode, and built-in **HTTP / SOCKS5 proxy**.
 
-### 🛠 Run from Source
+### 🛠 Build from Source (Go)
 ```bash
-python -m venv venv
-# Windows: venv\Scripts\activate   |   macOS / Linux: source venv/bin/activate
-pip install -r requirements.txt
-python main.py
+CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o jw-reader ./cmd/jw-reader
+./jw-reader
 ```
 
 ---
 
-## 🇷🇺 Русский — JW Reader v1.0.0
+## 🇷🇺 Русский — JW Reader v1.0.0 (чистый Go, один файл ~12 МБ)
 
-Лёгкий, быстрый кроссплатформенный настольный клиент в стиле **JW Library** для **Windows**, **macOS** (включая старые Intel Mac начиная с macOS Sierra 10.12+) и **Linux** (32-bit и 64-bit).  
-Установка Python и регистрация на GitHub **не требуются** — просто скачайте готовую сборку для вашей системы ниже.
+Сверхлёгкий автономный кроссплатформенный настольный клиент в стиле **JW Library** для **Windows**, **macOS** (Intel Sierra 10.12+ и Apple Silicon M1–M4) и **Linux** (32-bit и 64-bit), написанный на чистом **Go (`CGO_ENABLED=0`)** со встроенным интерфейсом и SQLite.  
+Установка Python, библиотек и регистрация на GitHub **не требуются** — просто скачайте один файл для вашей системы и запустите его.
 
 ### ⬇ Скачать последнюю версию
 
@@ -47,17 +44,16 @@ python main.py
 
 | Операционная система | Файл | Быстрый запуск |
 | :--- | :--- | :--- |
-| **Windows 8 / 8.1 / 10** *(и Win 11 без Smart App Control)* | [`JW_Reader.exe`](https://github.com/agashkinico-byte/jw-reader/releases/latest) | Скачайте одиночный автономный файл в любую папку.<br>Запустите **`JW_Reader.exe`** двойным кликом. |
-| **Windows 11** *(со строгим Smart App Control)* | [`JW_Reader_Portable_Windows.zip`](https://github.com/agashkinico-byte/jw-reader/releases/latest) | Распакуйте портативный архив (на базе официального подписанного Python Embeddable).<br>Запустите **`JW_Reader.bat`** двойным кликом. |
-| **macOS Intel** *(от Sierra 10.12 до Sonoma 14)* | [`JW_Reader_macOS_Sierra.dmg`](https://github.com/agashkinico-byte/jw-reader/releases/latest) | Откройте `.dmg` и перетащите **`JW_Reader.app`** в **Applications (Программы)**.<br>Первый запуск: Правый клик → **Открыть** *(на Sierra рекомендуется Firefox 115 ESR или Chromium Legacy)*. |
-| **macOS Apple Silicon** *(M1 / M2 / M3 / M4)* | [`JW_Reader_macOS_Universal.dmg`](https://github.com/agashkinico-byte/jw-reader/releases/latest) | Откройте `.dmg` и перетащите **`JW_Reader.app`** в **Applications (Программы)**.<br>Первый запуск: Правый клик → **Открыть**. |
-| **Linux Mint и старые ПК** *(32-bit и 64-bit)* | [`JW_Reader_Linux_Mint_Installer.run`](https://github.com/agashkinico-byte/jw-reader/releases/latest) | Правый клик → **Свойства → Права → «Разрешить выполнение файла как программы»**.<br>Запустите двойным кликом — программа сама установится без интернета, создаст доверенный ярлык на Рабочем столе и откроется в быстром **Lite Mode**. |
-| **Современный Linux** *(Ubuntu, Debian, Arch, Fedora x86_64)* | [`JW_Reader-x86_64.AppImage`](https://github.com/agashkinico-byte/jw-reader/releases/latest) | Сделайте файл исполняемым (`chmod +x JW_Reader-x86_64.AppImage` или через Свойства).<br>Запустите двойным кликом. |
+| **Windows** *(8 / 8.1 / 10 / 11, 64-bit)* | [`jw-reader-windows-amd64.exe`](https://github.com/agashkinico-byte/jw-reader/releases/latest) | Скачайте в любую папку и запустите двойным кликом. |
+| **Linux (64-bit)** *(Mint, Ubuntu, Debian, Arch, Fedora)* | [`jw-reader-linux-amd64`](https://github.com/agashkinico-byte/jw-reader/releases/latest) | Разрешите выполнение (`chmod +x jw-reader-linux-amd64` или через Свойства → Права) и запустите двойным кликом. |
+| **Linux (32-bit / старые ПК)** | [`jw-reader-linux-386`](https://github.com/agashkinico-byte/jw-reader/releases/latest) | Разрешите выполнение (`chmod +x jw-reader-linux-386`) и запустите (`--lite` для быстрого режима). |
+| **macOS Intel** *(от Sierra 10.12 до Sonoma 14)* | [`jw-reader-darwin-amd64`](https://github.com/agashkinico-byte/jw-reader/releases/latest) | `chmod +x jw-reader-darwin-amd64` → Правый клик → **Открыть**. |
+| **macOS Apple Silicon** *(M1 / M2 / M3 / M4)* | [`jw-reader-darwin-arm64`](https://github.com/agashkinico-byte/jw-reader/releases/latest) | `chmod +x jw-reader-darwin-arm64` → Правый клик → **Открыть**. |
 
 ### ✨ Основные возможности
-- **Главная и Текст на день:** автообновляемый **Текст на день** (`es26` и др.), ленты **«Последние публикации»** и **«Последние видео»**.
-- **Учебная Библия (`nwtsty`) и Путеводитель (`rsg`):** сетка из 66 книг с цветовой кодировкой, аудиочтение глав и кликабельные номера стихов с 3-блочной правой панелью (*Учебные примечания*, *Путеводитель — текущий стих*, *Путеводитель — вся глава*).
-- **Встречи собрания:** автоопределение текущей недели («Жизнь и служение» `mwb`, «Сторожевая башня» `w`), пособия `sjj`, `lmd`, `th` с мгновенным открытием стихов, песен + MP3, видеороликов и ссылок на публикации прямо в боковой панели.
-- **Единая Библиотека:** онлайн-каталог публикаций JW v4 с поиском и загрузкой `.jwpub`, разделы **Видео** (плеер 360p / 480p / 720p + сохранение `.mp4`), **Аудио** (песни, постановки, чтение Библии + сохранение `.mp3`) и менеджер **Загруженных файлов** с фильтрами по языку и подсчётом места на диске.
-- **Личное изучение:** 5-цветный маркер выделения текста, автосохранение ответов в полях для изучения, заметки и система тегов (`#faith`, `#prayer` и др.) с облаком тегов и поиском.
-- **Мультиязычность, Lite Mode и прокси:** мгновенное переключение языков интерфейса и контента (`English`, `Русский`, `Español`, `Deutsch`, `Français` и др.), светлая/тёмная тема, облегчённый режим **Lite Mode** (`--lite`) для старых ПК и встроенная поддержка **HTTP / SOCKS5 прокси**.
+- **Панель «Мультимедиа» для встреч и второй монитор (`/projector`):** сетка всех фото, видео и песен из открытой статьи с кнопкой **«Скачать все медиа к встрече»**, быстрый выбор **«Других песен» (`1–164`)** с форматами (**Видео с текстом** / **Инструментал** / **Вокал**), автоопределение второго экрана (`window.getScreenDetails()` + резерв F11), заставка с **Годовым текстом** (авто из `es` или редактируется вручную), автовозврат после видео и кнопка **«Чёрный экран»**.
+- **Главная и Текст на день:** автообновляемый **Текст на день** (`es26`+), ленты **«Последние публикации»** и **«Последние видео»**.
+- **Учебная Библия (`nwtsty`) и 3-блочный Путеводитель (`rsg`):** 66 книг с цветовой кодировкой, аудио глав и кликабельные стихи с учебными примечаниями и ссылками Путеводителя.
+- **Единая Библиотека и Каталог v4:** потоковая синхронизация `catalog.db.gz`, скачивание `.jwpub`, разделы **Видео** (`360p–720p` + офлайн `.mp4`), **Аудио** (офлайн `.mp3`) и менеджер **Загруженных файлов**.
+- **Личное изучение:** 5-цветный маркер, автосохранение ответов в полях, заметки и теги (`#faith`, `#prayer` и др.).
+- **Мультиязычность и прокси:** мгновенное переключение языков (`English`, `Русский`, `Español`, `Deutsch`, `Français` и др.), светлая/тёмная тема, режим `--lite` и встроенная поддержка **HTTP / SOCKS5 прокси**.
