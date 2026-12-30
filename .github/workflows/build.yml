@@ -251,7 +251,7 @@ jobs:
           set +e
           # Remove any Go binaries that were previously attached to v1.0.0, keeping all original Python builds intact
           for asset in jw-reader-darwin-amd64 jw-reader-darwin-arm64 jw-reader-linux-386 jw-reader-linux-amd64 jw-reader-windows-amd64.exe JW_Reader_Windows_x64.zip JW_Reader_Linux_x64.tar.gz JW_Reader_Linux_x86_32bit.tar.gz JW_Reader_macOS_AppleSilicon.dmg JW_Reader_macOS_Intel.dmg; do
-            gh release delete-asset v1.0.0 "$asset" --yes 2>/dev/null || true
+            gh release delete-asset v1.0.0 "$asset" --repo "${{ github.repository }}" --yes 2>/dev/null || true
           done
 
           cat > v1_notes.md << 'V1EOF'
@@ -283,9 +283,10 @@ jobs:
           V1EOF
 
           gh release edit v1.0.0 \
+            --repo "${{ github.repository }}" \
             --title "JW Reader v1.0.0 — Python Edition (Original Archive)" \
             --notes-file v1_notes.md \
-            --latest=false 2>/dev/null || true
+            --latest=false || true
 
       - name: Verify v2.0.0 release packages
         run: ls -lh release-assets/dist/
