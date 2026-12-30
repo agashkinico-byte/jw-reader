@@ -1,4 +1,4 @@
-name: Build JW Reader (Windows, Linux & macOS Sierra)
+name: Build & Release JW Reader (Windows, macOS & Linux)
 
 on:
   push:
@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   build-portable-windows:
-    name: Build Portable (Windows Signed Python)
+    name: Build Windows Portable (ZIP)
     runs-on: windows-latest
 
     steps:
@@ -45,14 +45,14 @@ jobs:
           if-no-files-found: error
 
   build-macos-sierra:
-    name: Build macOS Sierra Intel DMG (.app + Embedded Python)
+    name: Build macOS Sierra–Sonoma Intel (DMG)
     runs-on: macos-15-intel
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Build self-contained JW_Reader.app and JW_Reader_macOS_Sierra.dmg
+      - name: Build self-contained JW_Reader_macOS_Sierra.dmg
         shell: bash
         run: |
           sed -i '' 's/\r$//' build_macos_sierra.sh || true
@@ -66,21 +66,31 @@ jobs:
           path: dist/JW_Reader_macOS_Sierra.dmg
           if-no-files-found: error
 
-  build:
-    name: Build Standalone (${{ matrix.os_label }})
-    runs-on: ${{ matrix.runner }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os_label: Windows
-            runner: windows-latest
-            artifact_name: JW_Reader-Windows
-            binary_path: dist/JW_Reader.exe
-          - os_label: Linux
-            runner: ubuntu-latest
-            artifact_name: JW_Reader-Linux
-            binary_path: dist/JW_Reader
+  build-macos-universal:
+    name: Build macOS Apple Silicon (DMG)
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build self-contained JW_Reader_macOS_Universal.dmg
+        shell: bash
+        run: |
+          sed -i '' 's/\r$//' build_macos_sierra.sh || true
+          chmod +x build_macos_sierra.sh
+          ./build_macos_sierra.sh --universal
+
+      - name: Upload macOS Universal DMG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: JW_Reader_macOS_Universal
+          path: dist/JW_Reader_macOS_Universal.dmg
+          if-no-files-found: error
+
+  build-linux:
+    name: Build Linux Standalone
+    runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
@@ -93,7 +103,6 @@ jobs:
           cache: "pip"
 
       - name: Install Linux GUI system dependencies (GTK3 + WebKit2GTK)
-        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y \
@@ -109,44 +118,62 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt pyinstaller pillow
-
-      - name: Install PyGObject for native Linux WebView
-        if: runner.os == 'Linux'
-        run: |
           pip install pywebview[gtk] || true
 
-      - name: Build standalone executable
+      - name: Build standalone Linux binary
         run: python build.py
 
-      - name: Verify executable artifact
+      - name: Prepare JW_Reader-Linux artifact
         shell: bash
         run: |
-          ls -lh "${{ matrix.binary_path }}"
-          if [ "${{ runner.os }}" = "Linux" ]; then
-            chmod +x "${{ matrix.binary_path }}"
-          fi
+          cp dist/JW_Reader dist/JW_Reader-Linux
+          chmod +x dist/JW_Reader-Linux
+          ls -lh dist/JW_Reader-Linux
 
-      - name: Upload build artifact
+      - name: Upload Linux binary artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact_name }}
-          path: ${{ matrix.binary_path }}
+          name: JW_Reader-Linux
+          path: dist/JW_Reader-Linux
           if-no-files-found: error
 
-  release:
+  publish-release:
     name: Publish GitHub Release
-    needs: [build-portable-windows, build-macos-sierra, build]
-    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build-portable-windows, build-macos-sierra, build-macos-universal, build-linux]
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
     steps:
-      - name: Download all artifacts
+      - name: Download all build artifacts
         uses: actions/download-artifact@v4
         with:
           path: release-assets
           merge-multiple: true
 
-      - name: Create Release
+      - name: Verify release files
+        shell: bash
+        run: ls -lh release-assets/
+
+      - name: Publish Release to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          files: release-assets/*
-          generate_release_notes: true
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v1.0.0' }}
+          name: "JW Reader — Готовые сборки (Windows / macOS / Linux)"
+          prerelease: false
+          make_latest: true
+          body: |
+            ## ⬇ Готовые автономные сборки JW Reader / Prebuilt Releases
+
+            Установка Python **не требуется** — выберите файл для вашей системы:
+
+            - **Windows 10 / 11 (рекомендуется, без блокировки Smart App Control):** `JW_Reader_Portable_Windows.zip` — распакуйте архив и запустите `JW_Reader.bat`.
+            - **macOS Intel (Sierra 10.12 – Sonoma 14):** `JW_Reader_macOS_Sierra.dmg` — откройте образ и перетащите `JW_Reader.app` в папку **Applications**.
+            - **macOS Apple Silicon (M1 / M2 / M3 / M4):** `JW_Reader_macOS_Universal.dmg` — откройте образ и перетащите `JW_Reader.app` в папку **Applications**.
+            - **Linux (x86_64):** `JW_Reader-Linux` — выполните `chmod +x JW_Reader-Linux && ./JW_Reader-Linux`.
+          files: |
+            release-assets/JW_Reader_Portable_Windows.zip
+            release-assets/JW_Reader_macOS_Sierra.dmg
+            release-assets/JW_Reader_macOS_Universal.dmg
+            release-assets/JW_Reader-Linux

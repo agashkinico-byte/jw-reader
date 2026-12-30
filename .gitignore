@@ -6,6 +6,7 @@ library/
 dist/
 dist_portable/
 dist_sierra/
+dist_macos_universal/
 build/
 *.spec
 *.jwpub

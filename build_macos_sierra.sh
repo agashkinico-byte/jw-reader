@@ -1,39 +1,57 @@
 #!/usr/bin/env bash
-# build_macos_sierra.sh — Builds a fully self-contained, drag-and-drop macOS Sierra (10.12+)
-# Intel x86_64 `.app` bundle + `.dmg` disk image (`dist/JW_Reader_macOS_Sierra.dmg`) with an
-# embedded portable Python runtime (`python-build-standalone`, MACOSX_DEPLOYMENT_TARGET=10.9).
-# No Python installation or Xcode/Homebrew is required on the target Mac.
+# build_macos_sierra.sh — Builds a fully self-contained, drag-and-drop macOS `.app` bundle + `.dmg`
+# with an embedded portable Python runtime (`python-build-standalone`).
+#
+# Usage:
+#   ./build_macos_sierra.sh             # Default: Intel x86_64 macOS 10.12+ -> dist/JW_Reader_macOS_Sierra.dmg
+#   ./build_macos_sierra.sh --arm64     # Apple Silicon macOS 11+           -> dist/JW_Reader_macOS_Universal.dmg
 
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT_DIR"
 
-DIST_SIERRA="$ROOT_DIR/dist_sierra"
-APP_BUNDLE="$DIST_SIERRA/JW_Reader.app"
+MODE="sierra"
+if [ "${1:-}" = "--arm64" ] || [ "${1:-}" = "--universal" ]; then
+  MODE="universal"
+fi
+
+PBS_TAG="20240415"
+if [ "$MODE" = "universal" ]; then
+  MIN_MACOS="11.0"
+  PY_VER_SHORT="3.12"
+  PBS_FILE="cpython-3.12.3+20240415-aarch64-apple-darwin-install_only.tar.gz"
+  PBS_URL="https://github.com/astral-sh/python-build-standalone/releases/download/${PBS_TAG}/cpython-3.12.3%2B${PBS_TAG}-aarch64-apple-darwin-install_only.tar.gz"
+  DMG_NAME="JW_Reader_macOS_Universal.dmg"
+  DIST_WORK="$ROOT_DIR/dist_macos_universal"
+else
+  MIN_MACOS="10.12"
+  PY_VER_SHORT="3.10"
+  PBS_FILE="cpython-3.10.14+20240415-x86_64-apple-darwin-install_only.tar.gz"
+  PBS_URL="https://github.com/astral-sh/python-build-standalone/releases/download/${PBS_TAG}/cpython-3.10.14%2B${PBS_TAG}-x86_64-apple-darwin-install_only.tar.gz"
+  DMG_NAME="JW_Reader_macOS_Sierra.dmg"
+  DIST_WORK="$ROOT_DIR/dist_sierra"
+fi
+
+APP_BUNDLE="$DIST_WORK/JW_Reader.app"
 CONTENTS="$APP_BUNDLE/Contents"
 MACOS_DIR="$CONTENTS/MacOS"
 RESOURCES="$CONTENTS/Resources"
 APP_SRC_DIR="$RESOURCES/app"
 RUNTIME_DIR="$RESOURCES/runtime"
-DMG_STAGE="$DIST_SIERRA/dmg_stage"
+DMG_STAGE="$DIST_WORK/dmg_stage"
 DIST_OUT="$ROOT_DIR/dist"
-DMG_OUT="$DIST_OUT/JW_Reader_macOS_Sierra.dmg"
-
-# Official python-build-standalone release compiled with MACOSX_DEPLOYMENT_TARGET=10.9 (Intel x86_64)
-PBS_TAG="20240415"
-PBS_FILE="cpython-3.10.14+20240415-x86_64-apple-darwin-install_only.tar.gz"
-PBS_URL="https://github.com/astral-sh/python-build-standalone/releases/download/${PBS_TAG}/cpython-3.10.14%2B${PBS_TAG}-x86_64-apple-darwin-install_only.tar.gz"
+DMG_OUT="$DIST_OUT/$DMG_NAME"
 
 echo "============================================================"
-echo "  Building JW_Reader.app + JW_Reader_macOS_Sierra.dmg"
+echo "  Building JW_Reader.app + $DMG_NAME (mode=$MODE, minOS=$MIN_MACOS)"
 echo "  Host: $(uname -a)"
 echo "============================================================"
 
-rm -rf "$DIST_SIERRA"
+rm -rf "$DIST_WORK"
 mkdir -p "$MACOS_DIR" "$APP_SRC_DIR" "$RUNTIME_DIR" "$DIST_OUT"
 
-# 1. Download & unpack portable x86_64 Python 3.10.14 (macOS 10.9+ compatible)
+# 1. Download & unpack portable python-build-standalone runtime
 CACHE_DIR="$ROOT_DIR/build/macos_cache"
 mkdir -p "$CACHE_DIR"
 PBS_TAR="$CACHE_DIR/$PBS_FILE"
@@ -55,27 +73,39 @@ if [ ! -x "$PY_BIN" ]; then
 fi
 echo "      Embedded Python: $("$PY_BIN" --version) ($(file "$PY_BIN"))"
 
-# 2. Install macOS 10.12-compatible Python dependencies inside runtime/
-#    - Skip pywebview/pyobjc (incompatible with old macOS Sierra WKWebView; main.py opens Firefox/Chromium)
-#    - Use plain uvicorn (pure-Python h11) instead of uvicorn[standard] to avoid newer C/Rust wheels
-#    - Pin cryptography==44.0.3 (macosx_10_9_universal2) and cffi==1.17.1 (macosx_10_9_x86_64)
-echo "[3/7] Installing macOS 10.12+ compatible dependencies into bundled runtime..."
+# 2. Install dependencies inside bundled runtime
+echo "[3/7] Installing dependencies into bundled runtime..."
 unset PYTHONPATH PYTHONHOME || true
 export PYTHONUTF8=1
 
 "$PY_BIN" -m pip install --no-cache-dir --upgrade pip
-"$PY_BIN" -m pip install --no-cache-dir --only-binary=:all: \
-  "cffi==1.17.1" \
-  "cryptography==44.0.3" \
-  "fastapi>=0.115.0" \
-  "uvicorn>=0.32.0" \
-  "httpx[socks]>=0.28.0" \
-  "certifi>=2024.0.0" \
-  "beautifulsoup4>=4.12.0"
+if [ "$MODE" = "sierra" ]; then
+  # Strictly <= macOS 10.12 compatible x86_64 wheels (no pywebview/pyobjc, pure-Python uvicorn/h11)
+  "$PY_BIN" -m pip install --no-cache-dir --only-binary=:all: \
+    "cffi==1.17.1" \
+    "cryptography==44.0.3" \
+    "fastapi>=0.115.0" \
+    "uvicorn>=0.32.0" \
+    "httpx[socks]>=0.28.0" \
+    "certifi>=2024.0.0" \
+    "beautifulsoup4>=4.12.0"
+else
+  # Modern macOS 11+ (Apple Silicon): install core deps + optional pywebview
+  "$PY_BIN" -m pip install --no-cache-dir --only-binary=:all: \
+    "fastapi>=0.115.0" \
+    "uvicorn>=0.32.0" \
+    "httpx[socks]>=0.28.0" \
+    "certifi>=2024.0.0" \
+    "cryptography>=44.0.0" \
+    "beautifulsoup4>=4.12.0"
+  "$PY_BIN" -m pip install --no-cache-dir pywebview || true
+fi
 
-# Clean build caches & unused bytecode to keep .dmg lean
+# Clean build caches & unused stdlib tests/tkinter to keep .dmg lean
 find "$RUNTIME_DIR" -type d -name "__pycache__" -exec rm -rf {} + || true
-rm -rf "$RUNTIME_DIR/lib/python3.10/test" "$RUNTIME_DIR/lib/python3.10/idlelib" "$RUNTIME_DIR/lib/python3.10/tkinter" || true
+rm -rf "$RUNTIME_DIR/lib/python${PY_VER_SHORT}/test" \
+       "$RUNTIME_DIR/lib/python${PY_VER_SHORT}/idlelib" \
+       "$RUNTIME_DIR/lib/python${PY_VER_SHORT}/tkinter" || true
 
 # 3. Copy application sources (main.py, core/, ui/)
 echo "[4/7] Copying JW Reader application sources..."
@@ -84,10 +114,10 @@ cp -R "$ROOT_DIR/core" "$APP_SRC_DIR/core"
 cp -R "$ROOT_DIR/ui" "$APP_SRC_DIR/ui"
 find "$APP_SRC_DIR" -type d -name "__pycache__" -exec rm -rf {} + || true
 
-# 4. Generate native Apple icon.icns from ui/icon.png (via sips + iconutil on macOS)
+# 4. Generate native Apple icon.icns from ui/icon.png (via sips + iconutil)
 echo "[5/7] Creating macOS icon.icns and Info.plist..."
 if [ -f "$ROOT_DIR/ui/icon.png" ] && command -v sips >/dev/null 2>&1 && command -v iconutil >/dev/null 2>&1; then
-  ICONSET="$DIST_SIERRA/icon.iconset"
+  ICONSET="$DIST_WORK/icon.iconset"
   mkdir -p "$ICONSET"
   for sz in 16 32 64 128 256; do
     sips -z "$sz" "$sz" "$ROOT_DIR/ui/icon.png" --out "$ICONSET/icon_${sz}x${sz}.png" >/dev/null
@@ -99,7 +129,7 @@ if [ -f "$ROOT_DIR/ui/icon.png" ] && command -v sips >/dev/null 2>&1 && command 
   echo "      Generated $RESOURCES/icon.icns"
 fi
 
-cat > "$CONTENTS/Info.plist" << 'EOF'
+cat > "$CONTENTS/Info.plist" << EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -121,7 +151,7 @@ cat > "$CONTENTS/Info.plist" << 'EOF'
   <key>CFBundleIconFile</key>
   <string>icon</string>
   <key>LSMinimumSystemVersion</key>
-  <string>10.12</string>
+  <string>${MIN_MACOS}</string>
   <key>NSHighResolutionCapable</key>
   <true/>
 </dict>
@@ -145,12 +175,11 @@ unset PYTHONPATH PYTHONHOME || true
 export PYTHONUTF8=1
 export PATH="/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
-# Launch JW Reader using the bundled portable Python (runs cleanly without Terminal window)
 exec "$RUNTIME_PY" "$APP_MAIN" >>"$LOG_DIR/launcher.log" 2>&1
 EOF
 chmod +x "$MACOS_DIR/JW_Reader"
 
-# 6. Smoke-test bundled runtime imports, DATA_DIR resolution & verify macOS deployment targets
+# 6. Smoke-test bundled runtime imports & DATA_DIR resolution
 echo "[6/7] Smoke-testing bundled JW_Reader.app runtime..."
 "$PY_BIN" -c "
 import pathlib, sys
@@ -164,17 +193,8 @@ assert core.paths.DATA_DIR.parent == expected_parent, f'Unexpected DATA_DIR: {co
 print('  [OK] All core imports & macOS Application Support DATA_DIR verified!')
 "
 
-# Verify macOS minos of native .so files in site-packages (informational check)
-if command -v otool >/dev/null 2>&1; then
-  echo "      Checking native binary deployment targets:"
-  find "$RUNTIME_DIR/lib/python3.10/site-packages" -name "*.so" | while read -r sofile; do
-    minos=$(otool -l "$sofile" 2>/dev/null | awk '/minos|version/{getline; print $2; exit}')
-    echo "        $(basename "$sofile"): min macOS ${minos:-unknown}"
-  done
-fi
-
 # Ad-hoc sign the complete .app bundle
-echo "[7/7] Ad-hoc signing JW_Reader.app and building JW_Reader_macOS_Sierra.dmg..."
+echo "[7/7] Ad-hoc signing JW_Reader.app and building $DMG_NAME..."
 codesign --force --deep --sign - "$APP_BUNDLE"
 codesign --verify --deep --strict "$APP_BUNDLE" || true
 
@@ -195,4 +215,4 @@ hdiutil create \
   "$DMG_OUT"
 
 ls -lh "$DMG_OUT"
-echo "[SUCCESS] Standalone macOS Sierra DMG created at: $DMG_OUT"
+echo "[SUCCESS] Standalone macOS DMG created at: $DMG_OUT"
