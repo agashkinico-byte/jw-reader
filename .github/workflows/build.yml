@@ -1,18 +1,22 @@
-name: Build & Release JW Reader (Pure Go — Windows / macOS / Linux)
+name: Build & Release JW Reader v2.0.0 (Pure Go — Windows / macOS / Linux)
 
 on:
   push:
     branches: [main, master]
-    tags: ["v*"]
+    tags: ["v2*"]
   pull_request:
   workflow_dispatch:
+
+concurrency:
+  group: jw-reader-release-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: write
 
 jobs:
   build-go-packages:
-    name: Build Organized Packages (Windows ZIP, Linux tar.gz, macOS binaries)
+    name: Build v2.0.0 Packages (Windows ZIP, Linux tar.gz, macOS binaries)
     runs-on: ubuntu-latest
 
     steps:
@@ -71,7 +75,7 @@ jobs:
 
           chmod +x raw/jw-reader-linux-* raw/jw-reader-darwin-*
 
-      - name: Package Windows clean portable folder (JW_Reader_Windows_x64.zip)
+      - name: Package Windows clean portable folder
         run: |
           set -euo pipefail
           STAGE="stage_win/JW_Reader"
@@ -79,11 +83,11 @@ jobs:
           mkdir -p "$STAGE"
           cp raw/JW_Reader.exe "$STAGE/JW_Reader.exe"
           cat > "$STAGE/README.txt" << 'EOF'
-          JW Reader — Portable Windows Folder
-          ===================================
+          JW Reader v2.0.0 — Portable Windows Folder
+          ==========================================
           English:
-          1. Extract this entire "JW_Reader" folder anywhere on your PC (e.g. Desktop or Documents).
-          2. Double-click JW_Reader.exe to launch (no installation and no command prompt).
+          1. Extract this entire "JW_Reader" folder anywhere on your PC (e.g., Desktop or Documents).
+          2. Double-click JW_Reader.exe to launch (no installation and no black console window).
           3. All your publications, notes, playlists, media, and settings are kept neatly inside
              the single "library" subfolder right next to JW_Reader.exe.
 
@@ -93,10 +97,10 @@ jobs:
           3. Все публикации, заметки, плейлисты, медиа и настройки аккуратно хранятся в одной подпапке «library»
              рядом с JW_Reader.exe.
           EOF
-          (cd stage_win && zip -r -9 ../dist/JW_Reader_Windows_x64.zip JW_Reader)
-          ls -lh dist/JW_Reader_Windows_x64.zip
+          (cd stage_win && zip -r -9 ../dist/JW_Reader_v2.0_Windows_64bit_Portable.zip JW_Reader)
+          ls -lh dist/JW_Reader_v2.0_Windows_64bit_Portable.zip
 
-      - name: Package Linux organized folders (x64 & 32-bit tar.gz with 1-click shortcut)
+      - name: Package Linux organized folders (64-bit & 32-bit)
         run: |
           set -euo pipefail
           make_linux_pkg() {
@@ -156,24 +160,24 @@ jobs:
             tar -czf "dist/${OUT_NAME}" -C stage_lin JW_Reader
           }
 
-          make_linux_pkg "raw/jw-reader-linux-amd64" "JW_Reader_Linux_x64.tar.gz" ""
-          make_linux_pkg "raw/jw-reader-linux-386"   "JW_Reader_Linux_x86_32bit.tar.gz" "--lite"
+          make_linux_pkg "raw/jw-reader-linux-amd64" "JW_Reader_v2.0_Linux_64bit_Mint_Ubuntu_Debian_Arch.tar.gz" ""
+          make_linux_pkg "raw/jw-reader-linux-386"   "JW_Reader_v2.0_Linux_32bit_Older_PCs.tar.gz" "--lite"
           ls -lh dist/
 
       - name: Upload Windows & Linux packages + raw macOS binaries
         uses: actions/upload-artifact@v4
         with:
-          name: jw-reader-stage
+          name: jw-reader-v2-stage
           path: |
-            dist/JW_Reader_Windows_x64.zip
-            dist/JW_Reader_Linux_x64.tar.gz
-            dist/JW_Reader_Linux_x86_32bit.tar.gz
+            dist/JW_Reader_v2.0_Windows_64bit_Portable.zip
+            dist/JW_Reader_v2.0_Linux_64bit_Mint_Ubuntu_Debian_Arch.tar.gz
+            dist/JW_Reader_v2.0_Linux_32bit_Older_PCs.tar.gz
             raw/jw-reader-darwin-amd64
             raw/jw-reader-darwin-arm64
           if-no-files-found: error
 
   package-macos-dmgs:
-    name: Package Native macOS .app Bundles & .dmg (Intel + Apple Silicon)
+    name: Package Native macOS .app Bundles & .dmg (Apple Silicon + Intel)
     needs: [build-go-packages]
     runs-on: macos-latest
 
@@ -184,16 +188,15 @@ jobs:
       - name: Download compiled macOS Go binaries
         uses: actions/download-artifact@v4
         with:
-          name: jw-reader-stage
+          name: jw-reader-v2-stage
           path: stage
 
-      - name: Build icon.icns and package Intel & Apple Silicon .dmg images
+      - name: Build icon.icns and package Apple Silicon & Intel .dmg images
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p dist
 
-          # Generate macOS icon.icns from ui/icon.png
           ICONSET="JW_Reader.iconset"
           rm -rf "$ICONSET"
           mkdir -p "$ICONSET"
@@ -239,9 +242,9 @@ jobs:
             <key>CFBundlePackageType</key>
             <string>APPL</string>
             <key>CFBundleShortVersionString</key>
-            <string>1.0.0</string>
+            <string>2.0.0</string>
             <key>CFBundleVersion</key>
-            <string>1</string>
+            <string>2</string>
             <key>LSMinimumSystemVersion</key>
             <string>10.12</string>
             <key>NSHighResolutionCapable</key>
@@ -255,19 +258,19 @@ jobs:
             hdiutil create -volname "$VOL_NAME" -srcfolder "$STAGE_DIR" -ov -format UDZO "dist/$DMG_NAME"
           }
 
-          build_dmg "stage/raw/jw-reader-darwin-arm64" "JW_Reader_macOS_AppleSilicon.dmg" "JW Reader (Apple Silicon)"
-          build_dmg "stage/raw/jw-reader-darwin-amd64" "JW_Reader_macOS_Intel.dmg"        "JW Reader (Intel)"
+          build_dmg "stage/raw/jw-reader-darwin-arm64" "JW_Reader_v2.0_macOS_Apple_Silicon_M1-M4.dmg" "JW Reader v2.0 (Apple Silicon)"
+          build_dmg "stage/raw/jw-reader-darwin-amd64" "JW_Reader_v2.0_macOS_Intel_Sierra_to_Sonoma.dmg" "JW Reader v2.0 (Intel)"
           ls -lh dist/
 
       - name: Upload macOS .dmg artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: jw-reader-macos-dmgs
-          path: dist/JW_Reader_macOS_*.dmg
+          name: jw-reader-v2-macos-dmgs
+          path: dist/JW_Reader_v2.0_macOS_*.dmg
           if-no-files-found: error
 
   publish-release:
-    name: Publish GitHub Release
+    name: Keep v1.0.0 (Python) Clean & Publish v2.0.0 (Go Edition)
     needs: [build-go-packages, package-macos-dmgs]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
@@ -278,80 +281,175 @@ jobs:
       - name: Download Windows & Linux packages
         uses: actions/download-artifact@v4
         with:
-          name: jw-reader-stage
+          name: jw-reader-v2-stage
           path: release-assets
 
       - name: Download macOS DMGs
         uses: actions/download-artifact@v4
         with:
-          name: jw-reader-macos-dmgs
+          name: jw-reader-v2-macos-dmgs
           path: release-assets/dist
 
-      - name: Verify final release packages
+      - name: Keep v1.0.0 release clean as original Python Edition archive
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set +e
+          # Remove any Go binaries that were previously attached to v1.0.0, keeping all original Python builds intact
+          for asset in jw-reader-darwin-amd64 jw-reader-darwin-arm64 jw-reader-linux-386 jw-reader-linux-amd64 jw-reader-windows-amd64.exe JW_Reader_Windows_x64.zip JW_Reader_Linux_x64.tar.gz JW_Reader_Linux_x86_32bit.tar.gz JW_Reader_macOS_AppleSilicon.dmg JW_Reader_macOS_Intel.dmg; do
+            gh release delete-asset v1.0.0 "$asset" --yes 2>/dev/null || true
+          done
+
+          cat > v1_notes.md << 'V1EOF'
+          ## 🇬🇧 English — JW Reader v1.0.0 (Original Python Edition — Archive)
+
+          This release preserves the **first generation of JW Reader built on Python (FastAPI + PyWebView)**.  
+          For the newer, faster, ultra-lightweight **Pure Go Edition (v2.0.0)** with Meeting Multimedia, WebVTT Subtitles, Second-Display Projector, and Personal Study Playlists, please download the **[Latest Release (v2.0.0)](https://github.com/agashkinico-byte/jw-reader/releases/latest)**.
+
+          ### Included Python Edition Packages
+          - **`JW_Reader.exe`** — Windows 8 / 8.1 / 10 (PyInstaller single `.exe`).
+          - **`JW_Reader_Portable_Windows.zip`** — Windows 11 Portable archive (signed Python Embeddable + `JW_Reader.bat`).
+          - **`JW_Reader_macOS_Sierra.dmg`** — macOS Intel (Sierra 10.12 – Sonoma 14, embedded Python).
+          - **`JW_Reader_macOS_Universal.dmg`** — macOS Apple Silicon (M1–M4, embedded Python).
+          - **`JW_Reader-x86_64.AppImage`** & **`JW_Reader-Linux-x86_64.tar.gz`** — Linux 64-bit.
+
+          ---
+
+          ## 🇷🇺 Русский — JW Reader v1.0.0 (Первая версия на Python — Архив)
+
+          В этом релизе сохранена **первая версия JW Reader, написанная на Python (FastAPI + PyWebView)**.  
+          Для нового, более быстрого и лёгкого релиза на **чистом Go (v2.0.0)** с панелью «Мультимедиа», субтитрами, вторым монитором и плейлистами перейдите к **[Последнему релизу (v2.0.0)](https://github.com/agashkinico-byte/jw-reader/releases/latest)**.
+
+          ### Файлы версии на Python
+          - **`JW_Reader.exe`** — Windows 8 / 8.1 / 10 (один файл `.exe` на PyInstaller).
+          - **`JW_Reader_Portable_Windows.zip`** — портативный архив для Windows 11 (подписанный Python Embeddable + `JW_Reader.bat`).
+          - **`JW_Reader_macOS_Sierra.dmg`** — macOS Intel (от Sierra 10.12 до Sonoma 14, встроенный Python).
+          - **`JW_Reader_macOS_Universal.dmg`** — macOS Apple Silicon (M1–M4, встроенный Python).
+          - **`JW_Reader-x86_64.AppImage`** и **`JW_Reader-Linux-x86_64.tar.gz`** — Linux 64-bit.
+          V1EOF
+
+          gh release edit v1.0.0 \
+            --title "JW Reader v1.0.0 — Python Edition (Original Archive)" \
+            --notes-file v1_notes.md \
+            --latest=false 2>/dev/null || true
+
+      - name: Verify v2.0.0 release packages
         run: ls -lh release-assets/dist/
 
-      - name: Publish Release to GitHub Releases
+      - name: Publish Release v2.0.0 (Pure Go Edition) to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v1.0.0' }}
-          name: "JW Reader v1.0.0 — Standalone Releases (Windows / macOS / Linux)"
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v2') && github.ref_name || 'v2.0.0' }}
+          name: "JW Reader v2.0.0 — Pure Go Edition (Windows / macOS / Linux)"
           prerelease: false
           make_latest: true
           body: |
-            ## 🇬🇧 English — JW Reader v1.0.0 (Pure Go, Clean Native App Window)
+            ## 🇬🇧 English — JW Reader v2.0.0 (Pure Go Edition)
 
-            **JW Reader** is a fast, ultra-lightweight, cross-platform desktop client inspired by **JW Library** for **Windows**, **macOS**, and **Linux** — written in pure **Go (`CGO_ENABLED=0`)** with embedded UI and SQLite.  
-            No Python, no installation, no command prompt, and all working files stay neatly organized in a single folder.
+            **JW Reader v2.0.0** is a complete rewrite of the backend in pure **Go (`CGO_ENABLED=0`)** — ultra-fast, lightweight (~12 MB), with zero Python dependencies, no command-prompt window, clean chromeless native app windows on Windows, macOS, and Linux, and all working files neatly organized in a single folder.
 
-            ### ⬇ Which package should I download?
+            > Looking for the original Python version? It is preserved in [Release v1.0.0 (Python Edition)](https://github.com/agashkinico-byte/jw-reader/releases/tag/v1.0.0).
 
-            | Operating System | Package | How to Run |
+            ### ⬇ Choose Your Download
+
+            | Operating System | File Name | Who Is It For |
             | :--- | :--- | :--- |
-            | **Windows** *(8 / 8.1 / 10 / 11, 64-bit)* | **`JW_Reader_Windows_x64.zip`** | Extract the **`JW_Reader`** folder anywhere and double-click **`JW_Reader.exe`** (no console window; all data stored neatly in `JW_Reader\library\`). |
-            | **macOS Apple Silicon** *(M1 / M2 / M3 / M4)* | **`JW_Reader_macOS_AppleSilicon.dmg`** | Open `.dmg`, drag **`JW_Reader.app`** to **Applications**, and open (first run: Right-click → **Open**). Launches in a clean native app window! |
-            | **macOS Intel** *(Sierra 10.12 – Sonoma 14)* | **`JW_Reader_macOS_Intel.dmg`** | Open `.dmg`, drag **`JW_Reader.app`** to **Applications**, and open (first run: Right-click → **Open**). |
-            | **Linux 64-bit** *(Mint, Ubuntu, Debian, Arch, Fedora)* | **`JW_Reader_Linux_x64.tar.gz`** | Extract **`JW_Reader`** folder and run **`JW_Reader`** (or run `./install_shortcut.sh` for a Desktop & Start Menu icon). Opens as a clean chromeless app window (even on Firefox-only Linux Mint!). |
-            | **Linux 32-bit / Older PCs** | **`JW_Reader_Linux_x86_32bit.tar.gz`** | Extract **`JW_Reader`** folder and run `./install_shortcut.sh` or `./JW_Reader --lite`. |
-
-            ### ✨ Key Features
-            - **Meeting Multimedia Panel, Subtitles (CC) & Second-Display Projector (`/projector`):**
-              - **Multimedia Panel** inside any Watchtower (`w`) or Life & Ministry (`mwb`) article listing all images, videos, and songs in order with **Download All Meeting Media**.
-              - **WebVTT Subtitles (`CC`)** for both local playback and the Second Display (also saved offline alongside downloaded `.mp4` files!).
-              - **Always-On-Top Operator Video Control Bar** (`Play/Pause`, `↺10 / 10↻`, timeline, `CC`, volume, `Hide Media`, `Black Screen`, playlist `⏮ / ⏭`).
-              - **Other Songs (`1–164`):** Video with Lyrics, Instrumental, and Vocal formats.
-              - **Second Display (`projector.html`):** Automatic second-monitor placement (`window.getScreenDetails()` + F11 fallback), hidden cursor, **Yeartext** idle screen (auto from `es` or custom editable), auto-return after video ends, and **Black Screen**.
-            - **Personal Study & Playlists:** 5-color highlighter, auto-saved study answers, `#tags`, and **Playlists** (create playlists, add Kingdom songs `sjj`, upload photos/videos from your PC, reorder, and present on the Second Display!).
-            - **Home, Study Bible (`nwtsty`) + 3-Block Research Guide (`rsg`), Unified Library, Multilingual UI & HTTP/SOCKS5 Proxy.**
+            | **Windows (64-bit)** | **`JW_Reader_v2.0_Windows_64bit_Portable.zip`** | Windows 8, 8.1, 10, and 11 (64-bit) |
+            | **macOS Apple Silicon** | **`JW_Reader_v2.0_macOS_Apple_Silicon_M1-M4.dmg`** | Mac computers with M1, M2, M3, or M4 chips |
+            | **macOS Intel** | **`JW_Reader_v2.0_macOS_Intel_Sierra_to_Sonoma.dmg`** | Intel Mac computers (macOS Sierra 10.12 – Sonoma 14) |
+            | **Linux (64-bit)** | **`JW_Reader_v2.0_Linux_64bit_Mint_Ubuntu_Debian_Arch.tar.gz`** | Linux Mint, Ubuntu, Debian, Arch, Fedora (64-bit) |
+            | **Linux (32-bit)** | **`JW_Reader_v2.0_Linux_32bit_Older_PCs.tar.gz`** | Older 32-bit Linux PCs (starts in fast Lite Mode) |
 
             ---
 
-            ## 🇷🇺 Русский — JW Reader v1.0.0 (чистый Go, аккуратная папка и окно без браузера)
+            ### 📖 Step-by-Step Installation Guide
 
-            **JW Reader** — быстрый и лёгкий кроссплатформенный клиент в стиле **JW Library** для **Windows**, **macOS** и **Linux**, написанный на чистом **Go (`CGO_ENABLED=0`)**.  
-            Не требует установки Python и не открывает окно командной строки; все рабочие файлы аккуратно хранятся в одной папке.
+            #### 🪟 Windows (`JW_Reader_v2.0_Windows_64bit_Portable.zip`)
+            1. Download **`JW_Reader_v2.0_Windows_64bit_Portable.zip`** from the Assets section below.
+            2. Right-click the ZIP file → **Extract All…** and extract the **`JW_Reader`** folder anywhere convenient (e.g., Desktop or Documents).
+            3. Open the **`JW_Reader`** folder and double-click **`JW_Reader.exe`**.
+               *(If Windows SmartScreen shows a notice on first launch, click **More info → Run anyway**.)*
+            4. Done! No console window will appear, and all downloaded books, media, notes, and playlists stay neatly inside **`JW_Reader\library\`**.
+
+            #### 🍎 macOS — Apple Silicon (`M1–M4`) or Intel (`Sierra 10.12+`)
+            1. Download the `.dmg` file for your Mac:
+               - **M1 / M2 / M3 / M4 Mac:** `JW_Reader_v2.0_macOS_Apple_Silicon_M1-M4.dmg`
+               - **Intel Mac (2010–2020):** `JW_Reader_v2.0_macOS_Intel_Sierra_to_Sonoma.dmg`
+            2. Double-click the downloaded `.dmg` file to open it.
+            3. Drag **`JW_Reader.app`** into the **Applications** folder shortcut.
+            4. Open **Applications**, **Right-click** (or Control-click) **`JW_Reader.app`** → select **Open** → click **Open** to confirm the first launch.
+            5. Done! All your library data is saved automatically in `~/Library/Application Support/JW_Reader/library/`.
+
+            #### 🐧 Linux — 64-bit (`Mint / Ubuntu / Debian / Arch / Fedora`) or 32-bit
+            1. Download the `.tar.gz` archive for your PC (`64bit` for modern PCs, `32bit_Older_PCs` for older 32-bit hardware).
+            2. Right-click the archive → **Extract Here** (or run `tar -xzf JW_Reader_v2.0_Linux_*.tar.gz`).
+            3. Open the extracted **`JW_Reader`** folder:
+               - **Recommended (creates Desktop & Start Menu icon):** double-click **`install_shortcut.sh`** (or run `./install_shortcut.sh` in terminal), then launch **JW Reader** from your Desktop or Start Menu!
+               - **Direct run:** double-click **`JW_Reader`** (if needed, Right-click → Properties → Permissions → *Allow executing file as program*).
+            4. JW Reader automatically opens in a clean app window without browser tabs or address bar (even on default Firefox in Linux Mint!), and keeps all files neatly inside **`JW_Reader/library/`**.
+
+            ---
+
+            ### ✨ What's New & Included in v2.0.0
+            - **Meeting Multimedia Panel & Second-Display Projector (`/projector`):** One-click grid of all images, videos, and songs in any Watchtower (`w`) or Life & Ministry (`mwb`) article, **Download All Meeting Media**, **WebVTT Subtitles (`CC`)** (with offline `.vtt` saving), **Always-On-Top Operator Video Control Bar**, **Other Songs (`1–164`: Video with Lyrics / Instrumental / Vocal)**, automatic second-screen placement, **Yeartext** idle screen, and **Black Screen**.
+            - **Personal Study & Playlists:** 5-color highlighter, auto-saved study answers, `#tags`, and **Playlists** (create playlists, add Kingdom songs `sjj`, upload photos/videos from your PC, reorder, and present on the Second Display).
+            - **Study Bible (`nwtsty`) & 3-Block Research Guide (`rsg`), Daily Text (`es`), Unified Library & Catalog v4, Multilingual UI (`EN / RU / ES / DE / FR` + more), and built-in HTTP / SOCKS5 Proxy.**
+
+            ---
+
+            ## 🇷🇺 Русский — JW Reader v2.0.0 (Новая версия на чистом Go)
+
+            **JW Reader v2.0.0** — полностью переписанная на чистом **Go (`CGO_ENABLED=0`)** версия программы: мгновенный запуск, размер ~12 МБ, не требует Python, не открывает чёрное окно командной строки, работает в красивом окне приложения на Windows, macOS и Linux и аккуратно хранит все рабочие файлы в одной папке.
+
+            > Нужна первая версия на Python? Она сохранена в отдельном релизе [v1.0.0 (Python Edition)](https://github.com/agashkinico-byte/jw-reader/releases/tag/v1.0.0).
 
             ### ⬇ Какой файл скачать?
 
-            | Операционная система | Архив / Образ | Как запустить |
+            | Операционная система | Имя файла | Для кого подходит |
             | :--- | :--- | :--- |
-            | **Windows** *(8 / 8.1 / 10 / 11, 64-bit)* | **`JW_Reader_Windows_x64.zip`** | Распакуйте папку **`JW_Reader`** в любое удобное место и запустите **`JW_Reader.exe`** двойным кликом (без чёрного окна консоли; все данные хранятся внутри `JW_Reader\library\`). |
-            | **macOS Apple Silicon** *(M1 / M2 / M3 / M4)* | **`JW_Reader_macOS_AppleSilicon.dmg`** | Откройте `.dmg`, перетащите **`JW_Reader.app`** в **Программы (Applications)** и запустите (первый запуск: Правый клик → **Открыть**). Открывается в красивом окне приложения! |
-            | **macOS Intel** *(от Sierra 10.12 до Sonoma 14)* | **`JW_Reader_macOS_Intel.dmg`** | Откройте `.dmg`, перетащите **`JW_Reader.app`** в **Программы (Applications)** (первый запуск: Правый клик → **Открыть**). |
-            | **Linux 64-bit** *(Linux Mint, Ubuntu, Debian, Arch, Fedora)* | **`JW_Reader_Linux_x64.tar.gz`** | Распакуйте папку **`JW_Reader`** и запустите **`JW_Reader`** (или `./install_shortcut.sh` для ярлыка в меню и на Рабочем столе). Открывается в аккуратном окне приложения без вкладок и адресной строки даже на стандартном Firefox в Linux Mint! |
-            | **Linux 32-bit / старые ПК** | **`JW_Reader_Linux_x86_32bit.tar.gz`** | Распакуйте папку **`JW_Reader`** и запустите `./install_shortcut.sh` или `./JW_Reader --lite`. |
+            | **Windows (64-bit)** | **`JW_Reader_v2.0_Windows_64bit_Portable.zip`** | Windows 8, 8.1, 10 и 11 (64-бит) |
+            | **macOS Apple Silicon** | **`JW_Reader_v2.0_macOS_Apple_Silicon_M1-M4.dmg`** | Компьютеры Mac на процессорах M1, M2, M3, M4 |
+            | **macOS Intel** | **`JW_Reader_v2.0_macOS_Intel_Sierra_to_Sonoma.dmg`** | Компьютеры Mac на процессорах Intel (Sierra 10.12 – Sonoma 14) |
+            | **Linux (64-bit)** | **`JW_Reader_v2.0_Linux_64bit_Mint_Ubuntu_Debian_Arch.tar.gz`** | Linux Mint, Ubuntu, Debian, Arch, Fedora (64-бит) |
+            | **Linux (32-bit)** | **`JW_Reader_v2.0_Linux_32bit_Older_PCs.tar.gz`** | Старые 32-битные ПК с Linux (запуск в быстром Lite Mode) |
 
-            ### ✨ Основные возможности
-            - **Панель «Мультимедиа», Субтитры (`CC`) и Второй монитор (`/projector`):**
-              - Все фото, видео и песни текущей статьи/встречи в одном окне с кнопкой **«Скачать все медиа к встрече»**.
-              - **Субтитры (`CC`)** в локальном плеере и на втором мониторе (сохраняются вместе с офлайн-видео).
-              - **Плавающая панель управления видео поверх главного экрана** (`Пауза`, `↺10 / 10↻`, таймлайн, `CC Субт.`, громкость, `Скрыть медиа`, `Чёрный экран`, `⏮ / ⏭` по плейлисту).
-              - **«Другие песни» (`1–164`):** видео с текстом, инструментал и вокал.
-              - **Второй монитор (`projector.html`):** автоопределение второго экрана, скрытие курсора, заставка с **Годовым текстом** (автоматически из `es` или редактируется вручную), автовозврат после видео и **Чёрный экран**.
-            - **Личное изучение и Плейлисты:** 5-цветный маркер, автосохранение ответов, теги `#tags` и **Плейлисты** (создание, добавление песен общества, загрузка фото и видео с ПК и показ на втором мониторе).
-            - **Главная, Учебная Библия (`nwtsty`) + 3-блочный Путеводитель (`rsg`), Единая Библиотека, мультиязычность и HTTP / SOCKS5 прокси.**
+            ---
+
+            ### 📖 Подробная пошаговая инструкция по установке
+
+            #### 🪟 Windows (`JW_Reader_v2.0_Windows_64bit_Portable.zip`)
+            1. Нажмите ниже в разделе **Assets** на файл **`JW_Reader_v2.0_Windows_64bit_Portable.zip`**, чтобы скачать архив.
+            2. Нажмите правой кнопкой мыши по скачанному архиву → **Извлечь всё…** и распакуйте папку **`JW_Reader`** в удобное место (например, на Рабочий стол или в «Документы»).
+            3. Откройте папку **`JW_Reader`** и запустите **`JW_Reader.exe`** двойным кликом.
+               *(Если при первом запуске Windows SmartScreen покажет предупреждение, нажмите **Подробнее → Выполнить в любом случае**.)*
+            4. Готово! Окно командной строки не появляется, а все скачанные книги, медиа, заметки и плейлисты будут аккуратно храниться в одной подпапке **`JW_Reader\library\`**.
+
+            #### 🍎 macOS — Apple Silicon (`M1–M4`) или Intel (`Sierra 10.12+`)
+            1. Скачайте образ `.dmg` для вашего Mac:
+               - **Mac на чипах M1 / M2 / M3 / M4:** `JW_Reader_v2.0_macOS_Apple_Silicon_M1-M4.dmg`
+               - **Mac на процессоре Intel (2010–2020):** `JW_Reader_v2.0_macOS_Intel_Sierra_to_Sonoma.dmg`
+            2. Откройте скачанный `.dmg` двойным кликом.
+            3. Перетащите значок **`JW_Reader.app`** в папку **Applications (Программы)**.
+            4. Откройте **Программы**, нажмите **правой кнопкой мыши** (или с зажатой `Control`) по **`JW_Reader.app`** → **Открыть** → подтвердите **Открыть** (это нужно сделать только при первом запуске).
+            5. Готово! Программа откроется в чистом окне приложения, а все ваши данные будут автоматически сохраняться в `~/Library/Application Support/JW_Reader/library/`.
+
+            #### 🐧 Linux — 64-bit (`Mint / Ubuntu / Debian / Arch / Fedora`) или 32-bit
+            1. Скачайте архив `.tar.gz` для вашего компьютера (`64bit` для большинства ПК или `32bit_Older_PCs` для очень старых 32-битных ПК).
+            2. Нажмите правой кнопкой по архиву → **Распаковать сюда** (или в терминале: `tar -xzf JW_Reader_v2.0_Linux_*.tar.gz`).
+            3. Откройте распакованную папку **`JW_Reader`**:
+               - **Рекомендуется (создаст ярлык в меню и на Рабочем столе):** запустите **`install_shortcut.sh`** (или в терминале `./install_shortcut.sh`), после чего запускайте **JW Reader** прямо с Рабочего стола или из меню приложений!
+               - **Прямой запуск:** запустите файл **`JW_Reader`** двойным кликом (при необходимости: Правый клик → Свойства → Права → *Разрешить выполнение файла как программы*).
+            4. Программа откроется в аккуратном окне приложения без вкладок и адресной строки браузера (даже если в Linux Mint установлен только стандартный Firefox!), а все рабочие файлы будут храниться в папке **`JW_Reader/library/`**.
+
+            ---
+
+            ### ✨ Что нового и доступно в v2.0.0
+            - **Панель «Мультимедиа», Субтитры (`CC`) и Второй монитор (`/projector`):** сетка всех фото, видео и песен из открытой статьи «Сторожевой башни» или «Жизнь и служение», кнопка **«Скачать все медиа к встрече»**, **субтитры (`CC`)** (сохраняются вместе с офлайн-видео), **плавающая панель управления видео поверх главного экрана**, быстрый выбор **«Других песен» (`1–164`: видео с текстом / инструментал / вокал)**, автоопределение второго экрана, заставка с **Годовым текстом** и **Чёрный экран**.
+            - **Личное изучение и Плейлисты:** 5-цветный маркер, автосохранение ответов в полях, теги `#tags` и **Плейлисты** (создание, добавление песен общества, загрузка фото и видео с ПК, изменение порядка и показ на втором экране).
+            - **Учебная Библия (`nwtsty`) + 3-блочный Путеводитель (`rsg`), Текст на день (`es`), Единая Библиотека и Каталог v4, мультиязычность (`EN / RU / ES / DE / FR` и др.) и встроенный HTTP / SOCKS5 прокси.**
           files: |
-            release-assets/dist/JW_Reader_Windows_x64.zip
-            release-assets/dist/JW_Reader_macOS_AppleSilicon.dmg
-            release-assets/dist/JW_Reader_macOS_Intel.dmg
-            release-assets/dist/JW_Reader_Linux_x64.tar.gz
-            release-assets/dist/JW_Reader_Linux_x86_32bit.tar.gz
+            release-assets/dist/JW_Reader_v2.0_Windows_64bit_Portable.zip
+            release-assets/dist/JW_Reader_v2.0_macOS_Apple_Silicon_M1-M4.dmg
+            release-assets/dist/JW_Reader_v2.0_macOS_Intel_Sierra_to_Sonoma.dmg
+            release-assets/dist/JW_Reader_v2.0_Linux_64bit_Mint_Ubuntu_Debian_Arch.tar.gz
+            release-assets/dist/JW_Reader_v2.0_Linux_32bit_Older_PCs.tar.gz
