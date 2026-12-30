@@ -21,7 +21,7 @@ import time
 import traceback
 import webbrowser
 from pathlib import Path
-from typing import Any
+from typing import Any, Dict, List, Optional, Tuple, Union
 from urllib.parse import unquote
 
 # Ensure application root is on sys.path (critical for Python Embeddable ._pth environments)
@@ -108,8 +108,8 @@ class ImportPathRequest(BaseModel):
 
 class CatalogDownloadRequest(BaseModel):
     pub: str
-    issue: str | int | None = None
-    langwritten: str | None = None
+    issue: Optional[Union[str, int]] = None
+    langwritten: Optional[str] = None
 
 
 class VideoDownloadRequest(BaseModel):
@@ -132,24 +132,24 @@ class AudioDownloadRequest(BaseModel):
 
 class HighlightCreateRequest(BaseModel):
     target_type: str = "document"
-    publication_id: int | None = None
-    document_id: int | None = None
-    book_num: int | None = None
-    chapter_num: int | None = None
+    publication_id: Optional[int] = None
+    document_id: Optional[int] = None
+    book_num: Optional[int] = None
+    chapter_num: Optional[int] = None
     paragraph_id: str = ""
     selected_text: str
     color: str = "yellow"
     note: str = ""
-    tags: list[str] = []
+    tags: List[str] = []
     saved_to_study: bool = True
     source_title: str = ""
 
 
 class HighlightUpdateRequest(BaseModel):
-    color: str | None = None
-    note: str | None = None
-    tags: list[str] | None = None
-    saved_to_study: bool | None = None
+    color: Optional[str] = None
+    note: Optional[str] = None
+    tags: Optional[List[str]] = None
+    saved_to_study: Optional[bool] = None
 
 
 class StudyAnswerSaveRequest(BaseModel):
@@ -221,7 +221,7 @@ def update_settings(payload: dict[str, Any]) -> dict[str, str]:
 
 # ==================== Local Publications & Reader ====================
 @app.get("/api/publications")
-def list_publications(category: str | None = None) -> list[dict[str, Any]]:
+def list_publications(category: Optional[str] = None) -> list[dict[str, Any]]:
     return db.list_publications(category=category)
 
 
@@ -376,7 +376,7 @@ def get_bible_verse_study(
     book_num: int,
     chapter_num: int,
     verse_num: int,
-    lang: str | None = Query(default=None),
+    lang: Optional[str] = Query(default=None),
 ) -> dict[str, Any]:
     try:
         return service.get_bible_verse_study(
@@ -390,7 +390,7 @@ def get_bible_verse_study(
 
 
 @app.post("/api/bible/download-bundle")
-def download_bible_bundle(langwritten: str | None = Query(default=None)) -> dict[str, Any]:
+def download_bible_bundle(langwritten: Optional[str] = Query(default=None)) -> dict[str, Any]:
     try:
         return service.download_study_bible_bundle(langwritten=langwritten)
     except Exception as exc:
@@ -401,7 +401,7 @@ def download_bible_bundle(langwritten: str | None = Query(default=None)) -> dict
 @app.get("/api/links/resolve")
 def resolve_jwpub_link(
     href: str = Query(default=""),
-    current_pub_id: int | None = Query(default=None),
+    current_pub_id: Optional[int] = Query(default=None),
     data_video: str = Query(default=""),
 ) -> dict[str, Any]:
     return service.resolve_jwpub_link(
@@ -430,13 +430,13 @@ def list_all_tags() -> list[dict[str, Any]]:
 
 @app.get("/api/highlights")
 def list_highlights(
-    target_type: str | None = Query(default=None),
-    publication_id: int | None = Query(default=None),
-    document_id: int | None = Query(default=None),
-    book_num: int | None = Query(default=None),
-    chapter_num: int | None = Query(default=None),
-    tag: str | None = Query(default=None),
-    search: str | None = Query(default=None),
+    target_type: Optional[str] = Query(default=None),
+    publication_id: Optional[int] = Query(default=None),
+    document_id: Optional[int] = Query(default=None),
+    book_num: Optional[int] = Query(default=None),
+    chapter_num: Optional[int] = Query(default=None),
+    tag: Optional[str] = Query(default=None),
+    search: Optional[str] = Query(default=None),
     saved_only: bool = Query(default=False),
 ) -> list[dict[str, Any]]:
     return db.list_highlights(
@@ -482,7 +482,7 @@ def delete_highlight(highlight_id: int) -> dict[str, bool]:
 # ==================== 1. Daily Text ====================
 @app.get("/api/daily-text")
 def get_daily_text(
-    date: str | None = Query(default=None, description="ISO date YYYY-MM-DD"),
+    date: Optional[str] = Query(default=None, description="ISO date YYYY-MM-DD"),
     auto_download: bool = Query(default=True),
 ) -> dict[str, Any]:
     try:
@@ -494,7 +494,7 @@ def get_daily_text(
 # ==================== 2. Weekly Meetings ====================
 @app.get("/api/meetings/current")
 def get_current_meetings(
-    date: str | None = Query(default=None, description="ISO date YYYY-MM-DD"),
+    date: Optional[str] = Query(default=None, description="ISO date YYYY-MM-DD"),
 ) -> dict[str, Any]:
     try:
         return service.get_current_meetings(date_str=date)
@@ -592,8 +592,8 @@ def list_latest_catalog(limit: int = Query(default=10, ge=1, le=30)) -> dict[str
 
 @app.get("/api/catalog")
 def list_online_catalog(
-    category: str | None = Query(default=None),
-    search: str | None = Query(default=None),
+    category: Optional[str] = Query(default=None),
+    search: Optional[str] = Query(default=None),
     limit: int = Query(default=60, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
 ) -> dict[str, Any]:
@@ -743,8 +743,113 @@ def _find_app_mode_browser() -> str | None:
     return None
 
 
+def _find_macos_third_party_browser() -> Optional[Tuple[str, Path, bool]]:
+    """
+    Search /Applications and ~/Applications for modern third-party browsers on macOS.
+    Priority: Firefox -> Chromium (incl. Chromium Legacy) -> Google Chrome -> Brave -> Opera.
+    Returns (kind, binary_or_app_path, supports_app_flag) or None.
+    """
+    search_roots = [Path("/Applications"), Path.home() / "Applications"]
+    specs: List[Tuple[str, str, str, bool]] = [
+        ("firefox", "Firefox.app", "Contents/MacOS/firefox", False),
+        ("firefox", "Firefox ESR.app", "Contents/MacOS/firefox", False),
+        ("chromium", "Chromium.app", "Contents/MacOS/Chromium", True),
+        ("chromium", "Chromium Legacy.app", "Contents/MacOS/Chromium", True),
+        ("chrome", "Google Chrome.app", "Contents/MacOS/Google Chrome", True),
+        ("brave", "Brave Browser.app", "Contents/MacOS/Brave Browser", True),
+        ("opera", "Opera.app", "Contents/MacOS/Opera", True),
+    ]
+    for kind, app_name, rel_bin, supports_app in specs:
+        for root in search_roots:
+            app_bundle = root / app_name
+            if not app_bundle.is_dir():
+                continue
+            bin_path = app_bundle / rel_bin
+            if supports_app and bin_path.is_file():
+                return (kind, bin_path, True)
+            if not supports_app:
+                return (kind, app_bundle, False)
+    return None
+
+
+def _keep_server_alive_notice(url: str, browser_label: str) -> None:
+    if sys.stdout is not None:
+        print(
+            f"\nJW Reader is running in {browser_label} at {url}\n"
+            "Keep this window open while using JW Reader. Press Ctrl+C to stop.\n",
+            flush=True,
+        )
+    try:
+        while True:
+            time.sleep(1.0)
+    except KeyboardInterrupt:
+        pass
+
+
+def _launch_macos_gui(url: str) -> None:
+    """
+    Smart macOS launcher tailored for macOS Sierra (10.12) / High Sierra (10.13) and modern macOS:
+    1) Prefer modern third-party browsers (Firefox / Chromium / Chrome / Brave / Opera) so modern
+       CSS/JS renders cleanly even when system Safari/WKWebView is outdated.
+    2) If none installed, attempt native PyWebView.
+    3) If PyWebView fails (e.g. pyobjc incompatible on Sierra), fall back to system Safari.
+    """
+    found = _find_macos_third_party_browser()
+    if found:
+        kind, target, supports_app = found
+        if supports_app:
+            logger.info("macOS: launching Chromium-family browser in --app mode: %s", target)
+            profile_dir = DATA_DIR / "cache" / "browser_app_profile"
+            profile_dir.mkdir(parents=True, exist_ok=True)
+            cmd = [
+                str(target),
+                f"--app={url}",
+                "--window-size=1200,800",
+                f"--user-data-dir={profile_dir}",
+                "--no-first-run",
+                "--no-default-browser-check",
+            ]
+            try:
+                proc = subprocess.Popen(cmd)
+                if sys.stdout is not None:
+                    print(f"JW Reader opened in {target.name} ({url}). Close the app window to exit.", flush=True)
+                proc.wait()
+                return
+            except Exception:
+                logger.exception("macOS Chromium --app launch failed; falling back to `open`")
+
+        # Firefox or fallback: launch via macOS `open -a <AppBundle> <url>` and keep server alive
+        app_bundle = target if target.suffix == ".app" else target.parents[2]
+        logger.info("macOS: launching %s with URL %s", app_bundle, url)
+        try:
+            subprocess.Popen(["open", "-a", str(app_bundle), url])
+            _keep_server_alive_notice(url, app_bundle.name)
+            return
+        except Exception:
+            logger.exception("macOS `open -a` failed for %s", app_bundle)
+
+    # No third-party browser found -> try native PyWebView, then fall back to Safari
+    try:
+        _launch_native_webview(url)
+        return
+    except Exception as exc:
+        logger.warning("macOS PyWebView unavailable (%s); falling back to Safari.", exc)
+        logger.debug(traceback.format_exc())
+
+    logger.info("macOS: opening default Safari at %s", url)
+    try:
+        subprocess.Popen(["open", "-a", "Safari", url])
+    except Exception:
+        webbrowser.open(url)
+    _keep_server_alive_notice(url, "Safari")
+
+
 def _launch_browser_fallback(url: str) -> None:
     """Fallback UI launcher when native PyWebView engine is unavailable on the host OS."""
+    if sys.platform == "darwin":
+        _launch_macos_gui(url)
+        return
+
     browser = _find_app_mode_browser()
     if browser:
         logger.info("Launching browser app-mode fallback: %s --app=%s", browser, url)
@@ -767,11 +872,7 @@ def _launch_browser_fallback(url: str) -> None:
 
     logger.info("Opening default system browser at %s", url)
     webbrowser.open(url)
-    try:
-        while True:
-            time.sleep(1.0)
-    except KeyboardInterrupt:
-        pass
+    _keep_server_alive_notice(url, "default browser")
 
 
 def _launch_native_webview(url: str) -> None:
@@ -825,6 +926,10 @@ def main() -> None:
 
     if args.browser:
         _launch_browser_fallback(url)
+        return
+
+    if sys.platform == "darwin":
+        _launch_macos_gui(url)
         return
 
     try:

@@ -1,17 +1,19 @@
 """
-core/paths.py — Unified path resolver for JW Reader (source & PyInstaller frozen builds).
+core/paths.py — Unified path resolver for JW Reader (source, portable, and PyInstaller builds).
 
 Rules:
 - RESOURCE_DIR: bundled read-only assets (`/ui`, icons). Uses `sys._MEIPASS` when
   frozen (`getattr(sys, 'frozen', False)`), otherwise the project root directory.
 - DATA_DIR: writable user library (`/library`, `library_index.db`, catalog cache,
-  downloaded publications, videos, audio, `app.log`). Always lives next to the
-  executable (`Path(sys.executable).parent / "library"`) when frozen, or `./library`
-  when running from Python source — making the app completely portable.
+  downloaded publications, videos, audio, `app.log`). Prefers `APP_BASE_DIR / "library"`
+  so portable installs keep everything next to the script/executable; automatically
+  falls back to the OS user application-data directory (`~/Library/Application Support/JW_Reader/library`
+  on macOS) if the app folder is read-only (e.g., `/Applications` or a mounted DMG).
 """
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -24,11 +26,45 @@ else:
     RESOURCE_DIR = Path(__file__).resolve().parent.parent
     APP_BASE_DIR = RESOURCE_DIR
 
+
+def _is_writable_dir(target: Path) -> bool:
+    """Return True if `target` can be created and written to by the current user."""
+    try:
+        target.mkdir(parents=True, exist_ok=True)
+        probe = target / ".jw_write_probe"
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink(missing_ok=True)
+        return True
+    except OSError:
+        return False
+
+
+def _resolve_data_dir() -> Path:
+    portable_dir = APP_BASE_DIR / "library"
+    if _is_writable_dir(portable_dir):
+        return portable_dir
+
+    # Fallback when running from a read-only directory (e.g., macOS .app / DMG / /Applications)
+    if sys.platform == "darwin":
+        fallback = Path.home() / "Library" / "Application Support" / "JW_Reader" / "library"
+    elif sys.platform.startswith("win"):
+        local_app = os.environ.get("LOCALAPPDATA")
+        base = Path(local_app) if local_app else Path.home()
+        fallback = base / "JW_Reader" / "library"
+    else:
+        xdg = os.environ.get("XDG_DATA_HOME")
+        base = Path(xdg) if xdg else (Path.home() / ".local" / "share")
+        fallback = base / "JW_Reader" / "library"
+
+    fallback.mkdir(parents=True, exist_ok=True)
+    return fallback
+
+
 UI_DIR: Path = RESOURCE_DIR / "ui"
 ICON_ICO: Path = UI_DIR / "icon.ico"
 ICON_PNG: Path = UI_DIR / "icon.png"
 
-DATA_DIR: Path = APP_BASE_DIR / "library"
+DATA_DIR: Path = _resolve_data_dir()
 DB_PATH: Path = DATA_DIR / "library_index.db"
 DOWNLOADS_DIR: Path = DATA_DIR / "downloads"
 CACHE_DIR: Path = DATA_DIR / "cache"
@@ -39,6 +75,6 @@ APP_LOG_PATH: Path = DATA_DIR / "app.log"
 
 
 def ensure_data_dirs() -> None:
-    """Create the portable `library/` directory tree if it does not yet exist."""
+    """Create the `library/` directory tree if it does not yet exist."""
     for d in (DATA_DIR, DOWNLOADS_DIR, CACHE_DIR, IMAGES_CACHE_DIR, VIDEOS_DIR, AUDIO_DIR):
         d.mkdir(parents=True, exist_ok=True)
