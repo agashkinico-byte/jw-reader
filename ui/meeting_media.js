@@ -860,6 +860,7 @@
           </div>
           <div class="mm-song-btns">
             <button class="btn-primary mm-btn-sm" data-song-play="${s.song_number}" title="${esc(mt("btn_project"))}">▶</button>
+            <button class="btn-secondary mm-btn-sm" data-song-add-pl="${s.song_number}" title="Add to Playlist">＋📋</button>
             ${!s.downloaded ? `<button class="btn-secondary mm-btn-sm" data-song-dl="${s.song_number}" title="${esc(mt("btn_download"))}">⬇</button>` : ""}
           </div>
         </div>
@@ -871,6 +872,25 @@
       btn.addEventListener("click", () => {
         const sg = byNum.get(Number(btn.dataset.songPlay));
         if (sg) projectMediaItem({ ...sg, is_song: true });
+      });
+    });
+    grid.querySelectorAll("[data-song-add-pl]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const sg = byNum.get(Number(btn.dataset.songAddPl));
+        if (!sg || !window.JW_PLAYLISTS) return;
+        const best = pickBestFile(sg);
+        const src = sg.local_url || (best && best.url);
+        if (!src) return;
+        window.JW_PLAYLISTS.promptAddItem({
+          item_type: "song",
+          title: sg.title,
+          src,
+          thumbnail_url: sg.thumbnail_proxy_url || "",
+          subtitles_url: sg.subtitles_proxy_url || "",
+          duration_formatted: sg.duration_formatted || "",
+          song_number: sg.song_number,
+          song_format: sg.format,
+        });
       });
     });
     grid.querySelectorAll("[data-song-dl]").forEach((btn) => {

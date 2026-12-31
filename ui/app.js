@@ -486,6 +486,12 @@
       );
       renderVideosGrid("downloaded-videos-grid", vids, true);
       renderAudioTrackList("downloaded-audio-list", auds, t("media_dl_audio"), true);
+      const dlShuffleBtn = document.getElementById("btn-shuffle-dl-audio");
+      if (dlShuffleBtn) {
+        dlShuffleBtn.classList.toggle("hidden", !auds.length);
+        dlShuffleBtn.textContent = state.uiLang === "ru" ? "🔀 Слушать случайно" : "🔀 Shuffle Play";
+        dlShuffleBtn.onclick = () => startShuffledAudio(auds, t("media_dl_audio"));
+      }
     } catch (err) {
       showToast(tf("error_prefix", { err: err.message }), true);
     }
@@ -1154,6 +1160,7 @@
     // Audio tracks album list
     if (media.length && isAudioTab) {
       const albumCover = cat.thumbnail_proxy_url || cat.thumbnail_url || media[0]?.thumbnail_proxy_url;
+      const shuffleLabel = state.uiLang === "ru" ? "🔀 Слушать случайно" : "🔀 Shuffle Play";
       html += `
         <div class="audio-album-header">
           <div class="audio-album-cover">
@@ -1162,7 +1169,10 @@
           <div class="audio-album-info">
             <h2>${escapeHtml(cat.name)}</h2>
             <div class="audio-album-meta">${escapeHtml(tf("media_audio_album_meta", { count: media.length }))}</div>
-            <button id="btn-play-album-all" class="btn-primary">${escapeHtml(t("media_play_album"))}</button>
+            <div class="audio-album-actions">
+              <button id="btn-play-album-all" class="btn-primary">${escapeHtml(t("media_play_album"))}</button>
+              <button id="btn-shuffle-album-all" class="btn-secondary">${escapeHtml(shuffleLabel)}</button>
+            </div>
           </div>
         </div>
         <div id="media-audio-tracklist" class="audio-track-list"></div>`;
@@ -1215,7 +1225,15 @@
       renderAudioTrackList("media-audio-tracklist", media, cat.name, false);
       const playAll = document.getElementById("btn-play-album-all");
       if (playAll) {
-        playAll.addEventListener("click", () => playAudioFromQueue(media, 0, cat.name));
+        playAll.addEventListener("click", () => {
+          state.audioShuffle = false;
+          updateShuffleButtonUI();
+          playAudioFromQueue(media, 0, cat.name);
+        });
+      }
+      const shuffleAll = document.getElementById("btn-shuffle-album-all");
+      if (shuffleAll) {
+        shuffleAll.addEventListener("click", () => startShuffledAudio(media, cat.name));
       }
     } else if (media.length) {
       renderVideosGrid("media-category-videos", media);
@@ -1237,6 +1255,7 @@
         const langBadgeHtml = allowDelete && (v.lang_badge || v.langwritten)
           ? `<span class="lang-badge">[${escapeHtml(v.lang_badge || getLangBadge(v.langwritten))}]</span> `
           : "";
+        const addPlLabel = state.uiLang === "ru" ? "Добавить в плейлист" : "Add to Playlist";
         return `
           <article class="video-card" data-v-idx="${idx}">
             <div class="video-thumb-wrap">
@@ -1244,6 +1263,7 @@
               <div class="video-play-badge"><div class="video-play-circle">▶</div></div>
               ${v.downloaded ? `<span class="video-offline-tag">${escapeHtml(t("badge_downloaded"))}</span>` : ""}
               ${v.duration_formatted ? `<span class="video-duration-tag">${escapeHtml(v.duration_formatted)}</span>` : ""}
+              <button class="video-add-pl-btn" data-add-pl-video="${idx}" title="${escapeHtml(addPlLabel)}">＋ 📋</button>
               ${showDelete ? `<button class="pub-delete-btn" data-del-video="${escapeHtml(v.guid)}" style="position:absolute;top:8px;right:8px;opacity:1;" title="${escapeHtml(t("btn_delete"))}">🗑</button>` : ""}
             </div>
             <div class="video-card-body">
@@ -1256,9 +1276,17 @@
 
     grid.querySelectorAll(".video-card").forEach((card) => {
       card.addEventListener("click", (e) => {
-        if (e.target.closest("[data-del-video]")) return;
+        if (e.target.closest("[data-del-video]") || e.target.closest("[data-add-pl-video]")) return;
         const v = videos[Number(card.dataset.vIdx)];
         if (v) openVideoPlayer(v);
+      });
+    });
+
+    grid.querySelectorAll("[data-add-pl-video]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const v = videos[Number(btn.dataset.addPlVideo)];
+        if (v) addVideoObjectToPlaylist(v);
       });
     });
 
@@ -1267,6 +1295,25 @@
         e.stopPropagation();
         await deleteMediaFile("video", btn.dataset.delVideo);
       });
+    });
+  }
+
+  function addVideoObjectToPlaylist(video) {
+    if (!video || !window.JW_PLAYLISTS) return;
+    const files = video.files || [];
+    const best = files.find((f) => /720/i.test(f.label)) || files[0];
+    const src = (video.downloaded && video.local_url) || (best && best.url) || "";
+    if (!src) {
+      showToast("Video stream unavailable", true);
+      return;
+    }
+    window.JW_PLAYLISTS.promptAddItem({
+      item_type: "video",
+      title: video.title || "Video",
+      src,
+      thumbnail_url: video.thumbnail_proxy_url || video.thumbnail_url || "",
+      subtitles_url: video.subtitles_proxy_url || "",
+      duration_formatted: video.duration_formatted || "",
     });
   }
 
@@ -1360,12 +1407,44 @@
     });
   }
 
-  // ==================== Global Bottom Audio Player (Queue + Auto-Next + Speed) ====================
-  function playAudioFromQueue(queue, index, albumTitle = "") {
+  // ==================== Global Bottom Audio Player (Queue + Shuffle + Auto-Next + Speed) ====================
+  function shuffleCopy(arr) {
+    const out = arr.slice();
+    for (let i = out.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [out[i], out[j]] = [out[j], out[i]];
+    }
+    return out;
+  }
+
+  function updateShuffleButtonUI() {
+    const btn = document.getElementById("btn-audio-shuffle");
+    if (btn) {
+      btn.classList.toggle("active", !!state.audioShuffle);
+      btn.title = state.uiLang === "ru"
+        ? (state.audioShuffle ? "Случайный порядок: ВКЛ" : "Случайный порядок: ВЫКЛ")
+        : (state.audioShuffle ? "Shuffle: ON" : "Shuffle: OFF");
+    }
+  }
+
+  function startShuffledAudio(tracks, albumTitle = "") {
+    if (!tracks || !tracks.length) return;
+    state.audioOriginalQueue = tracks.slice();
+    state.audioShuffle = true;
+    updateShuffleButtonUI();
+    const shuffled = shuffleCopy(tracks);
+    playAudioFromQueue(shuffled, 0, albumTitle, true);
+  }
+
+  function playAudioFromQueue(queue, index, albumTitle = "", keepOriginal = false) {
     if (!queue.length || index < 0 || index >= queue.length) return;
+    if (!keepOriginal) {
+      state.audioOriginalQueue = queue.slice();
+    }
     state.audioQueue = queue;
     state.audioIndex = index;
     state.audioAlbumTitle = albumTitle;
+    updateShuffleButtonUI();
 
     const track = queue[index];
     const srcUrl = track.downloaded && track.local_url ? track.local_url : track.files?.[0]?.url;
@@ -1457,21 +1536,44 @@
   const audioPlayerEl = document.getElementById("audio-player");
   audioPlayerEl.addEventListener("ended", () => {
     if (state.audioIndex >= 0 && state.audioIndex + 1 < state.audioQueue.length) {
-      playAudioFromQueue(state.audioQueue, state.audioIndex + 1, state.audioAlbumTitle);
+      playAudioFromQueue(state.audioQueue, state.audioIndex + 1, state.audioAlbumTitle, true);
+    } else if (state.audioShuffle && state.audioOriginalQueue?.length > 1) {
+      // Loop seamlessly in a fresh random order when shuffle is active
+      startShuffledAudio(state.audioOriginalQueue, state.audioAlbumTitle);
     }
   });
   audioPlayerEl.addEventListener("loadedmetadata", () => {
     audioPlayerEl.playbackRate = state.audioSpeed;
   });
 
+  document.getElementById("btn-audio-shuffle")?.addEventListener("click", () => {
+    state.audioShuffle = !state.audioShuffle;
+    updateShuffleButtonUI();
+    const cur = state.audioQueue[state.audioIndex];
+    if (!state.audioQueue.length) return;
+    if (state.audioShuffle) {
+      const rest = state.audioQueue.filter((_, i) => i !== state.audioIndex);
+      state.audioQueue = cur ? [cur, ...shuffleCopy(rest)] : shuffleCopy(state.audioQueue);
+      state.audioIndex = 0;
+      showToast(state.uiLang === "ru" ? "🔀 Случайный порядок включён" : "🔀 Shuffle enabled");
+    } else if (state.audioOriginalQueue?.length) {
+      state.audioQueue = state.audioOriginalQueue.slice();
+      const idx = cur ? state.audioQueue.findIndex((tItem) => tItem.guid === cur.guid) : 0;
+      state.audioIndex = idx >= 0 ? idx : 0;
+      showToast(state.uiLang === "ru" ? "Последовательный порядок" : "Sequential order");
+    }
+  });
+
   document.getElementById("btn-audio-prev").addEventListener("click", () => {
     if (state.audioIndex > 0) {
-      playAudioFromQueue(state.audioQueue, state.audioIndex - 1, state.audioAlbumTitle);
+      playAudioFromQueue(state.audioQueue, state.audioIndex - 1, state.audioAlbumTitle, true);
     }
   });
   document.getElementById("btn-audio-next").addEventListener("click", () => {
     if (state.audioIndex + 1 < state.audioQueue.length) {
-      playAudioFromQueue(state.audioQueue, state.audioIndex + 1, state.audioAlbumTitle);
+      playAudioFromQueue(state.audioQueue, state.audioIndex + 1, state.audioAlbumTitle, true);
+    } else if (state.audioShuffle && state.audioOriginalQueue?.length > 1) {
+      startShuffledAudio(state.audioOriginalQueue, state.audioAlbumTitle);
     }
   });
   document.getElementById("btn-audio-close").addEventListener("click", () => {
@@ -1521,6 +1623,11 @@
 
     player.src = initialSource.url;
     setupLocalVideoSubtitles(player, video);
+    const addPlBtn = document.getElementById("btn-video-add-playlist");
+    if (addPlBtn) {
+      addPlBtn.textContent = state.uiLang === "ru" ? "＋ 📋 В плейлист" : "＋ 📋 Add to Playlist";
+      addPlBtn.onclick = () => addVideoObjectToPlaylist(video);
+    }
     modal.classList.remove("hidden");
     player.play().catch(() => {});
     updateVideoDownloadButton(video);
