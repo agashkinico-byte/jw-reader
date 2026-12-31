@@ -71,7 +71,7 @@ jobs:
                   found = f"LC_BUILD_VERSION:{minos>>16}.{(minos>>8)&255}.{minos&255}"
                   print(f"FOUND: {found}")
               off += cmdsize
-          assert found == "10.12.0", f"Expected macOS 10.12.0 Mach-O target, got {found}"
+          assert found in ("10.9.0", "10.10.0", "10.11.0", "10.12.0"), f"Expected macOS <=10.12 Mach-O target, got {found}"
           PY
 
       - name: Package macOS Intel Sierra–Sonoma (.app + 1-click Gatekeeper installer)

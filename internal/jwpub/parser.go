@@ -372,6 +372,8 @@ func unzipArchive(zipPath, destDir string) error {
 	return nil
 }
 
+var errStopWalk = errors.New("stop walk")
+
 func findSQLiteDB(dir string) string {
 	var found string
 	_ = filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
@@ -380,7 +382,7 @@ func findSQLiteDB(dir string) string {
 		}
 		if strings.EqualFold(filepath.Ext(d.Name()), ".db") && found == "" {
 			found = path
-			return filepath.SkipAll
+			return errStopWalk
 		}
 		return nil
 	})

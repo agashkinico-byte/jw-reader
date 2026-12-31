@@ -725,7 +725,7 @@ func classifyCategory(pm jwpub.ManifestPublication, catSym, pubType, undated, ti
 	return "Книга", false
 }
 
-func (s *Store) scanPublication(scanner interface{ Scan(...any) error }) (*Publication, error) {
+func (s *Store) scanPublication(scanner interface{ Scan(...interface{}) error }) (*Publication, error) {
 	var p Publication
 	var shortT, coverT, pubType, coverPath sql.NullString
 	var mepsLang sql.NullInt64
