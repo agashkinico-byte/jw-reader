@@ -15,8 +15,163 @@ permissions:
   contents: write
 
 jobs:
+  build-macos-sierra-intel:
+    name: Build Native macOS Intel (Sierra 10.12+ via Go 1.16.15)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go 1.16.15 (last Go with native macOS 10.12 Sierra LC_VERSION_MIN_MACOSX)
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.16.15"
+
+      - name: Configure Go 1.16 pure-Go SQLite & proxy deps and build darwin/amd64
+        env:
+          CGO_ENABLED: "0"
+          GOOS: darwin
+          GOARCH: amd64
+        run: |
+          set -euo pipefail
+          rm -f go.sum
+          cat > go.mod << 'EOF'
+          module jw-reader
+
+          go 1.16
+
+          require (
+          	golang.org/x/net v0.0.0-20220722155237-a158d28d115b
+          	modernc.org/sqlite v1.14.6
+          )
+          EOF
+          go mod tidy
+          mkdir -p raw dist
+          go build -trimpath -ldflags="-s -w" -o raw/jw-reader-darwin-amd64 ./cmd/jw-reader
+          chmod +x raw/jw-reader-darwin-amd64
+
+      - name: Verify Mach-O minimum macOS version is 10.12 Sierra
+        run: |
+          python3 - << 'PY'
+          import struct, sys
+          with open("raw/jw-reader-darwin-amd64", "rb") as f:
+              data = f.read(16384)
+          magic, cputype, cpusub, filetype, ncmds, sizeofcmds, flags, reserved = struct.unpack("<IIIIIIII", data[:32])
+          off = 32
+          found = None
+          for _ in range(ncmds):
+              cmd, cmdsize = struct.unpack("<II", data[off:off+8])
+              if cmd == 0x24:  # LC_VERSION_MIN_MACOSX
+                  ver, sdk = struct.unpack("<II", data[off+8:off+16])
+                  found = f"{ver>>16}.{(ver>>8)&255}.{ver&255}"
+                  print(f"OK: LC_VERSION_MIN_MACOSX = {found} (sdk={sdk>>16}.{(sdk>>8)&255}.{sdk&255})")
+              elif cmd == 0x32:  # LC_BUILD_VERSION
+                  plat, minos, sdk, _ = struct.unpack("<IIII", data[off+8:off+24])
+                  found = f"LC_BUILD_VERSION:{minos>>16}.{(minos>>8)&255}.{minos&255}"
+                  print(f"FOUND: {found}")
+              off += cmdsize
+          assert found == "10.12.0", f"Expected macOS 10.12.0 Mach-O target, got {found}"
+          PY
+
+      - name: Package macOS Intel Sierra–Sonoma (.app + 1-click Gatekeeper installer)
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet pillow
+          python3 -c "from PIL import Image; Image.open('ui/icon.png').save('icon.icns', format='ICNS')"
+
+          STAGE="stage_mac_intel/JW_Reader"
+          APP="$STAGE/JW_Reader.app"
+          rm -rf stage_mac_intel
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          cp raw/jw-reader-darwin-amd64 "$APP/Contents/MacOS/JW_Reader"
+          chmod +x "$APP/Contents/MacOS/JW_Reader"
+          cp icon.icns "$APP/Contents/Resources/icon.icns"
+
+          cat > "$APP/Contents/Info.plist" << 'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleDevelopmentRegion</key>
+            <string>en</string>
+            <key>CFBundleDisplayName</key>
+            <string>JW Reader</string>
+            <key>CFBundleExecutable</key>
+            <string>JW_Reader</string>
+            <key>CFBundleIconFile</key>
+            <string>icon.icns</string>
+            <key>CFBundleIdentifier</key>
+            <string>org.jwreader.desktop</string>
+            <key>CFBundleInfoDictionaryVersion</key>
+            <string>6.0</string>
+            <key>CFBundleName</key>
+            <string>JW Reader</string>
+            <key>CFBundlePackageType</key>
+            <string>APPL</string>
+            <key>CFBundleShortVersionString</key>
+            <string>2.0.0</string>
+            <key>CFBundleVersion</key>
+            <string>2</string>
+            <key>LSMinimumSystemVersion</key>
+            <string>10.12</string>
+            <key>NSHighResolutionCapable</key>
+            <true/>
+          </dict>
+          </plist>
+          PLIST
+
+          cat > "$STAGE/Install_and_Run_macOS.command" << 'CMD'
+          #!/usr/bin/env bash
+          set -e
+          DIR="$(cd "$(dirname "$0")" && pwd)"
+          echo "Preparing JW Reader for macOS..."
+          xattr -cr "$DIR/JW_Reader.app" 2>/dev/null || true
+          chmod +x "$DIR/JW_Reader.app/Contents/MacOS/JW_Reader"
+          if [ -w "/Applications" ]; then
+            rm -rf "/Applications/JW_Reader.app" 2>/dev/null || true
+            cp -R "$DIR/JW_Reader.app" "/Applications/JW_Reader.app"
+            xattr -cr "/Applications/JW_Reader.app" 2>/dev/null || true
+            echo "Installed to /Applications/JW_Reader.app — launching..."
+            open "/Applications/JW_Reader.app"
+          else
+            echo "Launching from current folder..."
+            open "$DIR/JW_Reader.app"
+          fi
+          CMD
+          chmod +x "$STAGE/Install_and_Run_macOS.command"
+
+          cat > "$STAGE/README_MACOS.txt" << 'TXT'
+          JW Reader v2.0.0 — macOS Intel (Sierra 10.12 – Sonoma 14)
+          =========================================================
+          English:
+          1. Right-click "Install_and_Run_macOS.command" -> Open -> Open.
+             (This automatically clears macOS Gatekeeper quarantine so macOS does not show
+             "file is damaged", copies JW_Reader.app to Applications, and launches it.)
+          2. Afterwards, launch JW Reader anytime from Applications!
+             Manual alternative in Terminal:  xattr -cr /Applications/JW_Reader.app
+
+          Русский:
+          1. Нажмите правой кнопкой мыши на «Install_and_Run_macOS.command» -> Открыть -> Открыть.
+             (Скрипт автоматически снимет карантин macOS Gatekeeper, чтобы не появлялось
+             «файл повреждён», скопирует JW_Reader.app в Программы и сразу запустит его.)
+          2. Далее запускайте JW Reader обычным кликом из папки «Программы»!
+             Если вы перетащили JW_Reader.app вручную, выполните в Терминале:
+             xattr -cr /Applications/JW_Reader.app
+          TXT
+
+          (cd stage_mac_intel && zip -r -9 ../dist/JW_Reader_v2.0_macOS_Intel_Sierra_to_Sonoma.zip JW_Reader)
+          ls -lh dist/JW_Reader_v2.0_macOS_Intel_Sierra_to_Sonoma.zip
+
+      - name: Upload macOS Intel Sierra package
+        uses: actions/upload-artifact@v4
+        with:
+          name: jw-reader-v2-macos-intel
+          path: dist/JW_Reader_v2.0_macOS_Intel_Sierra_to_Sonoma.zip
+          if-no-files-found: error
+
   build-go-packages:
-    name: Build v2.0.0 Packages (Windows ZIP, Linux tar.gz, macOS binaries)
+    name: Build v2.0.0 Packages (Windows, Linux 64/32, macOS Apple Silicon)
     runs-on: ubuntu-latest
 
     steps:
@@ -65,15 +220,11 @@ jobs:
           GOOS=linux GOARCH=386 go build -trimpath -ldflags="-s -w" \
             -o raw/jw-reader-linux-386 ./cmd/jw-reader
 
-          echo "Building darwin/amd64 (macOS Sierra 10.12+ Intel)..."
-          GOOS=darwin GOARCH=amd64 MACOSX_DEPLOYMENT_TARGET=10.12 go build -trimpath -ldflags="-s -w" \
-            -o raw/jw-reader-darwin-amd64 ./cmd/jw-reader
-
           echo "Building darwin/arm64 (macOS Apple Silicon M1-M4)..."
           GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags="-s -w" \
             -o raw/jw-reader-darwin-arm64 ./cmd/jw-reader
 
-          chmod +x raw/jw-reader-linux-* raw/jw-reader-darwin-*
+          chmod +x raw/jw-reader-linux-* raw/jw-reader-darwin-arm64
 
       - name: Package Windows clean portable folder
         run: |
@@ -98,7 +249,6 @@ jobs:
              рядом с JW_Reader.exe.
           EOF
           (cd stage_win && zip -r -9 ../dist/JW_Reader_v2.0_Windows_64bit_Portable.zip JW_Reader)
-          ls -lh dist/JW_Reader_v2.0_Windows_64bit_Portable.zip
 
       - name: Package Linux organized folders (64-bit & 32-bit)
         run: |
@@ -162,27 +312,22 @@ jobs:
 
           make_linux_pkg "raw/jw-reader-linux-amd64" "JW_Reader_v2.0_Linux_64bit_Mint_Ubuntu_Debian_Arch.tar.gz" ""
           make_linux_pkg "raw/jw-reader-linux-386"   "JW_Reader_v2.0_Linux_32bit_Older_PCs.tar.gz" "--lite"
-          ls -lh dist/
 
-      - name: Package Native macOS .app bundles (Apple Silicon M1-M4 & Intel Sierra–Sonoma)
+      - name: Package macOS Apple Silicon (M1-M4) .app + 1-click Gatekeeper installer
         run: |
           set -euo pipefail
           python3 -m pip install --quiet pillow
           python3 -c "from PIL import Image; Image.open('ui/icon.png').save('icon.icns', format='ICNS')"
 
-          make_mac_app_zip() {
-            local BIN_PATH="$1"
-            local ZIP_NAME="$2"
-            local STAGE_DIR="stage_mac"
-            local APP="$STAGE_DIR/JW_Reader.app"
+          STAGE="stage_mac_arm/JW_Reader"
+          APP="$STAGE/JW_Reader.app"
+          rm -rf stage_mac_arm
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          cp raw/jw-reader-darwin-arm64 "$APP/Contents/MacOS/JW_Reader"
+          chmod +x "$APP/Contents/MacOS/JW_Reader"
+          cp icon.icns "$APP/Contents/Resources/icon.icns"
 
-            rm -rf "$STAGE_DIR"
-            mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-            cp "$BIN_PATH" "$APP/Contents/MacOS/JW_Reader"
-            chmod +x "$APP/Contents/MacOS/JW_Reader"
-            cp icon.icns "$APP/Contents/Resources/icon.icns"
-
-            cat > "$APP/Contents/Info.plist" << 'PLIST'
+          cat > "$APP/Contents/Info.plist" << 'PLIST'
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0">
@@ -208,40 +353,79 @@ jobs:
             <key>CFBundleVersion</key>
             <string>2</string>
             <key>LSMinimumSystemVersion</key>
-            <string>10.12</string>
+            <string>11.0</string>
             <key>NSHighResolutionCapable</key>
             <true/>
           </dict>
           </plist>
           PLIST
 
-            (cd "$STAGE_DIR" && zip -r -9 "../dist/${ZIP_NAME}" JW_Reader.app)
-          }
+          cat > "$STAGE/Install_and_Run_macOS.command" << 'CMD'
+          #!/usr/bin/env bash
+          set -e
+          DIR="$(cd "$(dirname "$0")" && pwd)"
+          echo "Preparing JW Reader for macOS Apple Silicon..."
+          xattr -cr "$DIR/JW_Reader.app" 2>/dev/null || true
+          chmod +x "$DIR/JW_Reader.app/Contents/MacOS/JW_Reader"
+          if [ -w "/Applications" ]; then
+            rm -rf "/Applications/JW_Reader.app" 2>/dev/null || true
+            cp -R "$DIR/JW_Reader.app" "/Applications/JW_Reader.app"
+            xattr -cr "/Applications/JW_Reader.app" 2>/dev/null || true
+            echo "Installed to /Applications/JW_Reader.app — launching..."
+            open "/Applications/JW_Reader.app"
+          else
+            echo "Launching from current folder..."
+            open "$DIR/JW_Reader.app"
+          fi
+          CMD
+          chmod +x "$STAGE/Install_and_Run_macOS.command"
 
-          make_mac_app_zip "raw/jw-reader-darwin-arm64" "JW_Reader_v2.0_macOS_Apple_Silicon_M1-M4.zip"
-          make_mac_app_zip "raw/jw-reader-darwin-amd64" "JW_Reader_v2.0_macOS_Intel_Sierra_to_Sonoma.zip"
+          cat > "$STAGE/README_MACOS.txt" << 'TXT'
+          JW Reader v2.0.0 — macOS Apple Silicon (M1 / M2 / M3 / M4)
+          ==========================================================
+          English:
+          1. Right-click "Install_and_Run_macOS.command" -> Open -> Open.
+             (Clears macOS Gatekeeper quarantine, installs JW_Reader.app to Applications, and launches it.)
+          2. Afterwards, open JW Reader anytime from Applications!
+             Manual alternative in Terminal:  xattr -cr /Applications/JW_Reader.app
+
+          Русский:
+          1. Нажмите правой кнопкой мыши на «Install_and_Run_macOS.command» -> Открыть -> Открыть.
+             (Скрипт автоматически снимет карантин macOS Gatekeeper, скопирует JW_Reader.app в Программы и запустит его.)
+          2. Далее запускайте JW Reader обычным кликом из папки «Программы»!
+             Если вы перетащили JW_Reader.app вручную, выполните в Терминале:
+             xattr -cr /Applications/JW_Reader.app
+          TXT
+
+          (cd stage_mac_arm && zip -r -9 ../dist/JW_Reader_v2.0_macOS_Apple_Silicon_M1-M4.zip JW_Reader)
           ls -lh dist/
 
-      - name: Upload all 5 v2.0.0 release packages
+      - name: Upload Windows, Linux, and macOS Apple Silicon packages
         uses: actions/upload-artifact@v4
         with:
-          name: jw-reader-v2-dist
+          name: jw-reader-v2-main
           path: dist/JW_Reader_v2.0_*
           if-no-files-found: error
 
   publish-release:
     name: Keep v1.0.0 (Python) Clean & Publish v2.0.0 (Go Edition)
-    needs: [build-go-packages]
+    needs: [build-go-packages, build-macos-sierra-intel]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: write
 
     steps:
-      - name: Download all 5 v2.0.0 packages
+      - name: Download Windows, Linux, and Apple Silicon packages
         uses: actions/download-artifact@v4
         with:
-          name: jw-reader-v2-dist
+          name: jw-reader-v2-main
+          path: release-assets/dist
+
+      - name: Download macOS Intel Sierra package
+        uses: actions/download-artifact@v4
+        with:
+          name: jw-reader-v2-macos-intel
           path: release-assets/dist
 
       - name: Keep v1.0.0 release clean as original Python Edition archive
@@ -249,7 +433,6 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set +e
-          # Remove any Go binaries that were previously attached to v1.0.0, keeping all original Python builds intact
           for asset in jw-reader-darwin-amd64 jw-reader-darwin-arm64 jw-reader-linux-386 jw-reader-linux-amd64 jw-reader-windows-amd64.exe JW_Reader_Windows_x64.zip JW_Reader_Linux_x64.tar.gz JW_Reader_Linux_x86_32bit.tar.gz JW_Reader_macOS_AppleSilicon.dmg JW_Reader_macOS_Intel.dmg; do
             gh release delete-asset v1.0.0 "$asset" --repo "${{ github.repository }}" --yes 2>/dev/null || true
           done
@@ -288,7 +471,7 @@ jobs:
             --notes-file v1_notes.md \
             --latest=false || true
 
-      - name: Verify v2.0.0 release packages
+      - name: Verify all 5 v2.0.0 release packages
         run: ls -lh release-assets/dist/
 
       - name: Publish Release v2.0.0 (Pure Go Edition) to GitHub Releases
@@ -301,7 +484,7 @@ jobs:
           body: |
             ## 🇬🇧 English — JW Reader v2.0.0 (Pure Go Edition)
 
-            **JW Reader v2.0.0** is a complete rewrite of the backend in pure **Go (`CGO_ENABLED=0`)** — ultra-fast, lightweight (~12 MB), with zero Python dependencies, no command-prompt window, clean chromeless native app windows on Windows, macOS, and Linux, and all working files neatly organized in a single folder.
+            **JW Reader v2.0.0** is a complete rewrite of the backend in pure **Go (`CGO_ENABLED=0`)** — ultra-fast, lightweight (~5.5 MB download), with zero Python dependencies, no command-prompt window, clean chromeless native app windows on Windows, macOS, and Linux, and all working files neatly organized in a single folder.
 
             > Looking for the original Python version? It is preserved in [Release v1.0.0 (Python Edition)](https://github.com/agashkinico-byte/jw-reader/releases/tag/v1.0.0).
 
@@ -311,7 +494,7 @@ jobs:
             | :--- | :--- | :--- |
             | **Windows (64-bit)** | **`JW_Reader_v2.0_Windows_64bit_Portable.zip`** | Windows 8, 8.1, 10, and 11 (64-bit) |
             | **macOS Apple Silicon** | **`JW_Reader_v2.0_macOS_Apple_Silicon_M1-M4.zip`** | Mac computers with M1, M2, M3, or M4 chips |
-            | **macOS Intel** | **`JW_Reader_v2.0_macOS_Intel_Sierra_to_Sonoma.zip`** | Intel Mac computers (macOS Sierra 10.12 – Sonoma 14) |
+            | **macOS Intel** | **`JW_Reader_v2.0_macOS_Intel_Sierra_to_Sonoma.zip`** | Intel Mac computers — **true native macOS 10.12 Sierra through Sonoma 14!** |
             | **Linux (64-bit)** | **`JW_Reader_v2.0_Linux_64bit_Mint_Ubuntu_Debian_Arch.tar.gz`** | Linux Mint, Ubuntu, Debian, Arch, Fedora (64-bit) |
             | **Linux (32-bit)** | **`JW_Reader_v2.0_Linux_32bit_Older_PCs.tar.gz`** | Older 32-bit Linux PCs (starts in fast Lite Mode) |
 
@@ -326,14 +509,15 @@ jobs:
                *(If Windows SmartScreen shows a notice on first launch, click **More info → Run anyway**.)*
             4. Done! No console window will appear, and all downloaded books, media, notes, and playlists stay neatly inside **`JW_Reader\library\`**.
 
-            #### 🍎 macOS — Apple Silicon (`M1–M4`) or Intel (`Sierra 10.12+`)
+            #### 🍎 macOS — Apple Silicon (`M1–M4`) or Intel (`Sierra 10.12 – Sonoma 14`)
             1. Download the `.zip` package for your Mac:
                - **M1 / M2 / M3 / M4 Mac:** `JW_Reader_v2.0_macOS_Apple_Silicon_M1-M4.zip`
-               - **Intel Mac (2010–2020):** `JW_Reader_v2.0_macOS_Intel_Sierra_to_Sonoma.zip`
-            2. Double-click the downloaded `.zip` file to unpack **`JW_Reader.app`**.
-            3. Drag **`JW_Reader.app`** into your **Applications** folder.
-            4. Open **Applications**, **Right-click** (or Control-click) **`JW_Reader.app`** → select **Open** → click **Open** to confirm the first launch.
-            5. Done! All your library data is saved automatically in `~/Library/Application Support/JW_Reader/library/`.
+               - **Intel Mac (Sierra 10.12+):** `JW_Reader_v2.0_macOS_Intel_Sierra_to_Sonoma.zip`
+            2. Double-click the downloaded `.zip` file to unpack the **`JW_Reader`** folder.
+            3. Open **`JW_Reader`**, **Right-click** **`Install_and_Run_macOS.command`** → **Open** → click **Open**.
+               *(Why? Unsigned apps downloaded from GitHub get tagged with Apple Gatekeeper quarantine, which causes macOS to say "file is damaged". This 1-click script automatically clears quarantine, installs **`JW_Reader.app`** into **Applications**, and launches it!)*
+            4. After the first run, open **JW Reader** normally anytime from **Applications**!
+               *(Manual Terminal alternative: `xattr -cr /Applications/JW_Reader.app`)*
 
             #### 🐧 Linux — 64-bit (`Mint / Ubuntu / Debian / Arch / Fedora`) or 32-bit
             1. Download the `.tar.gz` archive for your PC (`64bit` for modern PCs, `32bit_Older_PCs` for older 32-bit hardware).
@@ -354,7 +538,7 @@ jobs:
 
             ## 🇷🇺 Русский — JW Reader v2.0.0 (Новая версия на чистом Go)
 
-            **JW Reader v2.0.0** — полностью переписанная на чистом **Go (`CGO_ENABLED=0`)** версия программы: мгновенный запуск, размер ~12 МБ, не требует Python, не открывает чёрное окно командной строки, работает в красивом окне приложения на Windows, macOS и Linux и аккуратно хранит все рабочие файлы в одной папке.
+            **JW Reader v2.0.0** — полностью переписанная на чистом **Go (`CGO_ENABLED=0`)** версия программы: мгновенный запуск, размер архива ~5.5 МБ, не требует Python, не открывает чёрное окно командной строки, работает в красивом окне приложения на Windows, macOS и Linux и аккуратно хранит все рабочие файлы в одной папке.
 
             > Нужна первая версия на Python? Она сохранена в отдельном релизе [v1.0.0 (Python Edition)](https://github.com/agashkinico-byte/jw-reader/releases/tag/v1.0.0).
 
@@ -364,7 +548,7 @@ jobs:
             | :--- | :--- | :--- |
             | **Windows (64-bit)** | **`JW_Reader_v2.0_Windows_64bit_Portable.zip`** | Windows 8, 8.1, 10 и 11 (64-бит) |
             | **macOS Apple Silicon** | **`JW_Reader_v2.0_macOS_Apple_Silicon_M1-M4.zip`** | Компьютеры Mac на процессорах M1, M2, M3, M4 |
-            | **macOS Intel** | **`JW_Reader_v2.0_macOS_Intel_Sierra_to_Sonoma.zip`** | Компьютеры Mac на процессорах Intel (Sierra 10.12 – Sonoma 14) |
+            | **macOS Intel** | **`JW_Reader_v2.0_macOS_Intel_Sierra_to_Sonoma.zip`** | Компьютеры Mac на Intel — **нативная поддержка от Sierra 10.12 до Sonoma 14!** |
             | **Linux (64-bit)** | **`JW_Reader_v2.0_Linux_64bit_Mint_Ubuntu_Debian_Arch.tar.gz`** | Linux Mint, Ubuntu, Debian, Arch, Fedora (64-бит) |
             | **Linux (32-bit)** | **`JW_Reader_v2.0_Linux_32bit_Older_PCs.tar.gz`** | Старые 32-битные ПК с Linux (запуск в быстром Lite Mode) |
 
@@ -379,14 +563,15 @@ jobs:
                *(Если при первом запуске Windows SmartScreen покажет предупреждение, нажмите **Подробнее → Выполнить в любом случае**.)*
             4. Готово! Окно командной строки не появляется, а все скачанные книги, медиа, заметки и плейлисты будут аккуратно храниться в одной подпапке **`JW_Reader\library\`**.
 
-            #### 🍎 macOS — Apple Silicon (`M1–M4`) или Intel (`Sierra 10.12+`)
+            #### 🍎 macOS — Apple Silicon (`M1–M4`) или Intel (`Sierra 10.12 – Sonoma 14`)
             1. Скачайте архив `.zip` для вашего Mac:
                - **Mac на чипах M1 / M2 / M3 / M4:** `JW_Reader_v2.0_macOS_Apple_Silicon_M1-M4.zip`
-               - **Mac на процессоре Intel (2010–2020):** `JW_Reader_v2.0_macOS_Intel_Sierra_to_Sonoma.zip`
-            2. Откройте скачанный `.zip` двойным кликом — распакуется готовое приложение **`JW_Reader.app`**.
-            3. Перетащите **`JW_Reader.app`** в папку **Applications (Программы)**.
-            4. Откройте **Программы**, нажмите **правой кнопкой мыши** (или с зажатой `Control`) по **`JW_Reader.app`** → **Открыть** → подтвердите **Открыть** (это нужно сделать только при первом запуске).
-            5. Готово! Программа откроется в чистом окне приложения, а все ваши данные будут автоматически сохраняться в `~/Library/Application Support/JW_Reader/library/`.
+               - **Mac на процессоре Intel (от Sierra 10.12 и выше):** `JW_Reader_v2.0_macOS_Intel_Sierra_to_Sonoma.zip`
+            2. Откройте скачанный `.zip` двойным кликом — распакуется папка **`JW_Reader`**.
+            3. Откройте папку **`JW_Reader`**, нажмите **правой кнопкой мыши** по **`Install_and_Run_macOS.command`** → **Открыть** → подтвердите **Открыть**.
+               *(Зачем это нужно? На неподписанные приложения из интернета macOS вешает метку карантина и ошибочно пишет «файл повреждён». Этот скрипт в один клик снимает карантин, копирует **`JW_Reader.app`** в **Программы** и сразу запускает его!)*
+            4. В дальнейшем запускайте **JW Reader** обычным кликом из папки **«Программы»**!
+               *(Если перетащили `JW_Reader.app` вручную, выполните в Терминале одну команду: `xattr -cr /Applications/JW_Reader.app`)*
 
             #### 🐧 Linux — 64-bit (`Mint / Ubuntu / Debian / Arch / Fedora`) или 32-bit
             1. Скачайте архив `.tar.gz` для вашего компьютера (`64bit` для большинства ПК или `32bit_Older_PCs` для очень старых 32-битных ПК).

@@ -62,7 +62,7 @@ type ManifestPublication struct {
 	Categories      []string               `json:"categories"`
 	Attributes      []string               `json:"attributes"`
 	IssueAttributes []string               `json:"issueAttributes"`
-	IssueProperties map[string]any         `json:"issueProperties"`
+	IssueProperties map[string]interface{}         `json:"issueProperties"`
 	Images          []ManifestImage        `json:"images"`
 }
 
@@ -1187,7 +1187,7 @@ func decodeVerseBatch(conn *sql.DB, meta pubCryptoMeta, ids map[int]bool) map[in
 		return out
 	}
 	ph := make([]string, 0, len(ids))
-	args := make([]any, 0, len(ids))
+	args := make([]interface{}, 0, len(ids))
 	for id := range ids {
 		ph = append(ph, "?")
 		args = append(args, id)

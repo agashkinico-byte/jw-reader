@@ -327,7 +327,7 @@ func (s *Service) DownloadAndImportPublication(ctx context.Context, pub, issue, 
 	return s.Store.ImportJwpub(savedPath)
 }
 
-func (s *Service) DownloadStudyBibleBundle(ctx context.Context, lang string) (map[string]any, error) {
+func (s *Service) DownloadStudyBibleBundle(ctx context.Context, lang string) (map[string]interface{}, error) {
 	if strings.TrimSpace(lang) == "" {
 		lang = s.Store.GetLanguage()
 	}
@@ -340,7 +340,7 @@ func (s *Service) DownloadStudyBibleBundle(ctx context.Context, lang string) (ma
 		}
 	}
 	rsg := s.Store.FindResearchGuide(lang)
-	var rsgErr any
+	var rsgErr interface{}
 	if rsg == nil {
 		var err error
 		rsg, err = s.DownloadAndImportPublication(ctx, "rsg", "", lang)
@@ -348,7 +348,7 @@ func (s *Service) DownloadStudyBibleBundle(ctx context.Context, lang string) (ma
 			rsgErr = err.Error()
 		}
 	}
-	return map[string]any{
+	return map[string]interface{}{
 		"bible":          bible,
 		"research_guide": rsg,
 		"rsg_error":      rsgErr,
@@ -632,7 +632,7 @@ func (s *Service) enrichCatalog(items []db.CatalogEntry, lang string) []db.Catal
 	return items
 }
 
-func (s *Service) ListCatalog(ctx context.Context, category, search string, limit, offset int) (map[string]any, error) {
+func (s *Service) ListCatalog(ctx context.Context, category, search string, limit, offset int) (map[string]interface{}, error) {
 	lang := s.Store.GetLanguage()
 	syncInfo, err := s.SyncCatalog(ctx, false)
 	if err != nil {
@@ -640,7 +640,7 @@ func (s *Service) ListCatalog(ctx context.Context, category, search string, limi
 	}
 	total, items := s.Store.QueryCatalog(lang, category, search, limit, offset)
 	items = s.enrichCatalog(items, lang)
-	return map[string]any{
+	return map[string]interface{}{
 		"total":       total,
 		"limit":       limit,
 		"offset":      offset,
@@ -650,14 +650,14 @@ func (s *Service) ListCatalog(ctx context.Context, category, search string, limi
 	}, nil
 }
 
-func (s *Service) LatestCatalog(ctx context.Context, limit int) (map[string]any, error) {
+func (s *Service) LatestCatalog(ctx context.Context, limit int) (map[string]interface{}, error) {
 	lang := s.Store.GetLanguage()
 	syncInfo, err := s.SyncCatalog(ctx, false)
 	if err != nil {
 		return nil, err
 	}
 	items := s.enrichCatalog(s.Store.QueryLatestCatalog(lang, limit), lang)
-	return map[string]any{
+	return map[string]interface{}{
 		"langwritten": lang,
 		"revision":    syncInfo.Revision,
 		"count":       len(items),
@@ -667,7 +667,7 @@ func (s *Service) LatestCatalog(ctx context.Context, limit int) (map[string]any,
 
 // ==================== 3. Daily Text & Meetings ====================
 
-func (s *Service) GetDailyText(ctx context.Context, dateStr string, autoDownload bool) (map[string]any, error) {
+func (s *Service) GetDailyText(ctx context.Context, dateStr string, autoDownload bool) (map[string]interface{}, error) {
 	target := time.Now()
 	if strings.TrimSpace(dateStr) != "" {
 		parsed, err := time.Parse("2006-01-02", strings.TrimSpace(dateStr))
@@ -701,7 +701,7 @@ func (s *Service) GetDailyText(ctx context.Context, dateStr string, autoDownload
 		if errMsg == "" {
 			errMsg = fmt.Sprintf("Publication %s (%s) not found.", esSym, lang)
 		}
-		return map[string]any{
+		return map[string]interface{}{
 			"available":   false,
 			"date":        target.Format("2006-01-02"),
 			"date_label":  dateLabel,
@@ -716,7 +716,7 @@ func (s *Service) GetDailyText(ctx context.Context, dateStr string, autoDownload
 
 	dated, err := jwpub.GetDatedText(pub.DBPath, target, pub.MediaURLPrefix)
 	if err != nil {
-		return map[string]any{
+		return map[string]interface{}{
 			"available":   false,
 			"date":        target.Format("2006-01-02"),
 			"date_label":  dateLabel,
@@ -730,7 +730,7 @@ func (s *Service) GetDailyText(ctx context.Context, dateStr string, autoDownload
 		}, nil
 	}
 
-	return map[string]any{
+	return map[string]interface{}{
 		"available":       true,
 		"auto_downloaded": autoDownloaded,
 		"date":            target.Format("2006-01-02"),
@@ -748,7 +748,7 @@ func (s *Service) GetDailyText(ctx context.Context, dateStr string, autoDownload
 	}, nil
 }
 
-func (s *Service) GetCurrentMeetings(ctx context.Context, dateStr string) (map[string]any, error) {
+func (s *Service) GetCurrentMeetings(ctx context.Context, dateStr string) (map[string]interface{}, error) {
 	target := time.Now()
 	if strings.TrimSpace(dateStr) != "" {
 		parsed, err := time.Parse("2006-01-02", strings.TrimSpace(dateStr))
@@ -795,13 +795,13 @@ func (s *Service) GetCurrentMeetings(ctx context.Context, dateStr string) (map[s
 		wCat = s.Store.FindCatalogEntry(lang, "w", issInt)
 	}
 
-	buildCard := func(kind, pubCode, issueYM, defaultTitle string, cat *db.CatalogEntry) map[string]any {
+	buildCard := func(kind, pubCode, issueYM, defaultTitle string, cat *db.CatalogEntry) map[string]interface{} {
 		local := s.Store.FindLocalPublication(pubCode, issueYM, lang)
 		var weekDoc *jwpub.WeekDocumentInfo
 		if local != nil {
 			weekDoc = jwpub.FindWeekDocument(local.DBPath, target)
 		}
-		var coverURL any
+		var coverURL interface{}
 		if local != nil && local.CoverURL != nil {
 			coverURL = *local.CoverURL
 		} else if cat != nil && cat.CoverURL != nil {
@@ -813,7 +813,7 @@ func (s *Service) GetCurrentMeetings(ctx context.Context, dateStr string) (map[s
 		} else if cat != nil {
 			title = firstStr(cat.IssueTitle, cat.Title, defaultTitle)
 		}
-		var pubID, weekDocID any
+		var pubID, weekDocID interface{}
 		weekArtTitle, weekCtxTitle := "", ""
 		if local != nil {
 			pubID = local.ID
@@ -824,7 +824,7 @@ func (s *Service) GetCurrentMeetings(ctx context.Context, dateStr string) (map[s
 			weekCtxTitle = weekDoc.ContextTitle
 		}
 		issTagInt, _ := strconv.Atoi(issueYM + "00")
-		return map[string]any{
+		return map[string]interface{}{
 			"kind":               kind,
 			"pub_code":           pubCode,
 			"langwritten":        lang,
@@ -843,7 +843,7 @@ func (s *Service) GetCurrentMeetings(ctx context.Context, dateStr string) (map[s
 	mwbCard := buildCard("mwb", "mwb", mwbIssue, fmt.Sprintf("Life and Ministry Meeting Workbook (%s/%s)", mwbIssue[:4], mwbIssue[4:]), mwbCat)
 	wCard := buildCard("w", "w", wIssue, fmt.Sprintf("The Watchtower (%s/%s)", wIssue[:4], wIssue[4:]), wCat)
 
-	essential := []map[string]any{}
+	essential := []map[string]interface{}{}
 	for _, spec := range [][3]string{
 		{"sjj", "“Sing Out Joyfully” to Jehovah", "sjj / sjjm"},
 		{"lmd", "Love People—Make Disciples", "lmd"},
@@ -851,7 +851,7 @@ func (s *Service) GetCurrentMeetings(ctx context.Context, dateStr string) (map[s
 	} {
 		local := s.Store.FindLocalPublication(spec[0], "", lang)
 		cat := s.Store.FindCatalogEntry(lang, spec[0], 0)
-		var coverURL, pubID any
+		var coverURL, pubID interface{}
 		year := 0
 		var sz int64
 		title := spec[1]
@@ -873,7 +873,7 @@ func (s *Service) GetCurrentMeetings(ctx context.Context, dateStr string) (map[s
 		if cat != nil && sz == 0 {
 			sz = cat.SizeBytes
 		}
-		essential = append(essential, map[string]any{
+		essential = append(essential, map[string]interface{}{
 			"symbol":      spec[0],
 			"langwritten": lang,
 			"title":       title,
@@ -886,7 +886,7 @@ func (s *Service) GetCurrentMeetings(ctx context.Context, dateStr string) (map[s
 		})
 	}
 
-	return map[string]any{
+	return map[string]interface{}{
 		"date":                 dateISO,
 		"langwritten":          lang,
 		"week_start":           monday.Format("2006-01-02"),
@@ -894,7 +894,7 @@ func (s *Service) GetCurrentMeetings(ctx context.Context, dateStr string) (map[s
 		"week_label":           formatWeekRangeLocalized(monday, sunday, uiLang),
 		"prev_week_date":       target.AddDate(0, 0, -7).Format("2006-01-02"),
 		"next_week_date":       target.AddDate(0, 0, 7).Format("2006-01-02"),
-		"cards":                []any{mwbCard, wCard},
+		"cards":                []interface{}{mwbCard, wCard},
 		"meeting_publications": essential,
 	}, nil
 }
@@ -1027,7 +1027,7 @@ func (s *Service) GetLatestVideos(ctx context.Context, limit int, forceRefresh b
 	return cat.Media, nil
 }
 
-func (s *Service) DownloadVideoMP4(ctx context.Context, guid, title, quality, rawURL, durFmt, thumbURL, subtitlesURL string) (map[string]any, error) {
+func (s *Service) DownloadVideoMP4(ctx context.Context, guid, title, quality, rawURL, durFmt, thumbURL, subtitlesURL string) (map[string]interface{}, error) {
 	safeGUID := safeFileRe.ReplaceAllString(firstStr(guid, "video"), "_")
 	if len(safeGUID) > 40 {
 		safeGUID = safeGUID[:40]
@@ -1076,7 +1076,7 @@ func (s *Service) DownloadVideoMP4(ctx context.Context, guid, title, quality, ra
 		return nil, err
 	}
 	rel, _ := filepath.Rel(s.Paths.DataDir, saved)
-	return map[string]any{
+	return map[string]interface{}{
 		"guid":                guid,
 		"quality":             quality,
 		"local_path":          saved,
@@ -1086,7 +1086,7 @@ func (s *Service) DownloadVideoMP4(ctx context.Context, guid, title, quality, ra
 	}, nil
 }
 
-func (s *Service) DownloadAudioMP3(ctx context.Context, guid, title, rawURL, albumTitle, durFmt, thumbURL string) (map[string]any, error) {
+func (s *Service) DownloadAudioMP3(ctx context.Context, guid, title, rawURL, albumTitle, durFmt, thumbURL string) (map[string]interface{}, error) {
 	safeGUID := safeFileRe.ReplaceAllString(firstStr(guid, "audio"), "_")
 	if len(safeGUID) > 48 {
 		safeGUID = safeGUID[:48]
@@ -1124,7 +1124,7 @@ func (s *Service) DownloadAudioMP3(ctx context.Context, guid, title, rawURL, alb
 		return nil, err
 	}
 	rel, _ := filepath.Rel(s.Paths.DataDir, saved)
-	return map[string]any{
+	return map[string]interface{}{
 		"guid":       guid,
 		"local_path": saved,
 		"local_url":  "/library-files/" + filepath.ToSlash(rel),
@@ -1181,7 +1181,7 @@ func (s *Service) GetDownloadedMedia() ([]downloader.MediatorMediaItem, []downlo
 	return videos, audio
 }
 
-func (s *Service) GetAllDownloadedManager(langFilter string) map[string]any {
+func (s *Service) GetAllDownloadedManager(langFilter string) map[string]interface{} {
 	activeLang := s.Store.GetLanguage()
 	activeMeps := s.Store.GetMepsLanguageID(activeLang)
 	normFilter := "all"
@@ -1220,7 +1220,7 @@ func (s *Service) GetAllDownloadedManager(langFilter string) map[string]any {
 		audOut = append(audOut, a)
 	}
 
-	return map[string]any{
+	return map[string]interface{}{
 		"active_lang":        activeLang,
 		"active_lang_badge":  db.GetLangBadge(activeLang),
 		"lang_filter":        normFilter,
@@ -1287,27 +1287,27 @@ func bibleGroup(bookNum int) (string, string) {
 	}
 }
 
-func (s *Service) GetBibleStatus() map[string]any {
+func (s *Service) GetBibleStatus() map[string]interface{} {
 	lang := s.Store.GetLanguage()
 	biblePub := s.Store.FindBiblePublication(lang)
 	rsgInstalled := s.Store.FindResearchGuide(lang) != nil
 	if biblePub == nil {
-		return map[string]any{
+		return map[string]interface{}{
 			"installed":                false,
 			"langwritten":              lang,
 			"lang_badge":               db.GetLangBadge(lang),
 			"publication":              nil,
 			"research_guide_installed": rsgInstalled,
-			"books":                    []any{},
+			"books":                    []interface{}{},
 		}
 	}
 	bibleLang := firstStr(biblePub.Language, lang)
 	rawBooks, _ := jwpub.GetBibleBooks(biblePub.DBPath)
-	out := make([]map[string]any, 0, len(rawBooks))
+	out := make([]map[string]interface{}, 0, len(rawBooks))
 	for _, b := range rawBooks {
 		testament, group := bibleGroup(b.BookNumber)
 		name := firstStr(b.ChapterTitle, b.DisplayTitle, bibleAbbrEN[b.BookNumber][1])
-		out = append(out, map[string]any{
+		out = append(out, map[string]interface{}{
 			"book_number":    b.BookNumber,
 			"display_title":  b.DisplayTitle,
 			"chapter_title":  b.ChapterTitle,
@@ -1325,7 +1325,7 @@ func (s *Service) GetBibleStatus() map[string]any {
 			"group":          group,
 		})
 	}
-	return map[string]any{
+	return map[string]interface{}{
 		"installed":                true,
 		"langwritten":              bibleLang,
 		"lang_badge":               db.GetLangBadge(bibleLang),
@@ -1335,7 +1335,7 @@ func (s *Service) GetBibleStatus() map[string]any {
 	}
 }
 
-func (s *Service) GetBibleChapter(bookNum, chapterNum int) (map[string]any, error) {
+func (s *Service) GetBibleChapter(bookNum, chapterNum int) (map[string]interface{}, error) {
 	lang := s.Store.GetLanguage()
 	biblePub := s.Store.FindBiblePublication(lang)
 	if biblePub == nil {
@@ -1349,7 +1349,7 @@ func (s *Service) GetBibleChapter(bookNum, chapterNum int) (map[string]any, erro
 	testament, group := bibleGroup(bookNum)
 	nativeName := firstStr(ch.ChapterTitle, ch.BookTitle, bibleAbbrEN[bookNum][1])
 	pID := biblePub.ID
-	return map[string]any{
+	return map[string]interface{}{
 		"publication_id": biblePub.ID,
 		"langwritten":    bibleLang,
 		"book":           ch.Book,
@@ -1477,7 +1477,7 @@ func (s *Service) getPubMP3Tracks(ctx context.Context, pubCode, issue string, bo
 	return out
 }
 
-func (s *Service) GetBibleChapterAudio(ctx context.Context, bookNum, chapterNum int) map[string]any {
+func (s *Service) GetBibleChapterAudio(ctx context.Context, bookNum, chapterNum int) map[string]interface{} {
 	bn := bookNum
 	tracks := s.getPubMP3Tracks(ctx, "nwt", "", &bn, nil, s.Store.GetLanguage())
 	var matched *PubAudioTrack
@@ -1490,7 +1490,7 @@ func (s *Service) GetBibleChapterAudio(ctx context.Context, bookNum, chapterNum 
 	if matched == nil && chapterNum >= 1 && chapterNum <= len(tracks) {
 		matched = &tracks[chapterNum-1]
 	}
-	return map[string]any{
+	return map[string]interface{}{
 		"available":        matched != nil,
 		"track":            matched,
 		"all_tracks_count": len(tracks),
@@ -1512,14 +1512,14 @@ func (s *Service) GetSongAudio(ctx context.Context, songNum int, lang string) *P
 	return nil
 }
 
-func (s *Service) GetDocumentAudio(ctx context.Context, pubID, docID int) map[string]any {
+func (s *Service) GetDocumentAudio(ctx context.Context, pubID, docID int) map[string]interface{} {
 	pub, err := s.Store.GetPublication(pubID)
 	if err != nil || pub == nil {
-		return map[string]any{"available": false, "track": nil}
+		return map[string]interface{}{"available": false, "track": nil}
 	}
 	conn, err := sql.Open("sqlite", pub.DBPath)
 	if err != nil {
-		return map[string]any{"available": false, "track": nil}
+		return map[string]interface{}{"available": false, "track": nil}
 	}
 	defer conn.Close()
 
@@ -1543,7 +1543,7 @@ func (s *Service) GetDocumentAudio(ctx context.Context, pubID, docID int) map[st
 		err = conn.QueryRow(`SELECT MepsDocumentId FROM Document WHERE DocumentId = ?`, docID).Scan(&mepsID)
 	}
 	if err != nil {
-		return map[string]any{"available": false, "track": nil}
+		return map[string]interface{}{"available": false, "track": nil}
 	}
 
 	pubCode := firstStr(pub.UndatedSymbol, pub.Symbol)
@@ -1555,7 +1555,7 @@ func (s *Service) GetDocumentAudio(ctx context.Context, pubID, docID int) map[st
 
 	if strings.EqualFold(pubCode, "sjj") && chNum.Valid && chNum.Int64 > 0 {
 		tr := s.GetSongAudio(ctx, int(chNum.Int64), pubLang)
-		return map[string]any{"available": tr != nil, "track": tr}
+		return map[string]interface{}{"available": tr != nil, "track": tr}
 	}
 
 	tracks := s.getPubMP3Tracks(ctx, pubCode, issue, nil, nil, pubLang)
@@ -1574,7 +1574,7 @@ func (s *Service) GetDocumentAudio(ctx context.Context, pubID, docID int) map[st
 			}
 		}
 	}
-	return map[string]any{
+	return map[string]interface{}{
 		"available":  matched != nil,
 		"track":      matched,
 		"all_tracks": tracks,
@@ -1583,7 +1583,7 @@ func (s *Service) GetDocumentAudio(ctx context.Context, pubID, docID int) map[st
 
 // ==================== 7. Universal jwpub:// Link & Article Video Resolver ====================
 
-func (s *Service) lookupCatalogByMepsDocID(mepsDocID int, lang string) map[string]any {
+func (s *Service) lookupCatalogByMepsDocID(mepsDocID int, lang string) map[string]interface{} {
 	catDB := filepath.Join(s.Paths.CacheDir, "catalog.db")
 	if fi, err := os.Stat(catDB); err != nil || fi.IsDir() {
 		return nil
@@ -1615,7 +1615,7 @@ func (s *Service) lookupCatalogByMepsDocID(mepsDocID int, lang string) map[strin
 	if err != nil {
 		return nil
 	}
-	return map[string]any{
+	return map[string]interface{}{
 		"KeySymbol":      keySym,
 		"Symbol":         sym,
 		"IssueTagNumber": issueTag,
@@ -1756,7 +1756,7 @@ func (s *Service) ResolveArticleVideo(ctx context.Context, href, dataVideo strin
 	return &enriched
 }
 
-func (s *Service) ResolveJwpubLink(ctx context.Context, href, dataVideo string, currentPubID *int) map[string]any {
+func (s *Service) ResolveJwpubLink(ctx context.Context, href, dataVideo string, currentPubID *int) map[string]interface{} {
 	href = strings.TrimSpace(href)
 	dataVideo = strings.TrimSpace(dataVideo)
 	activeLang := s.Store.GetLanguage()
@@ -1775,9 +1775,9 @@ func (s *Service) ResolveJwpubLink(ctx context.Context, href, dataVideo string, 
 
 	if isVideo {
 		if vid := s.ResolveArticleVideo(ctx, href, dataVideo); vid != nil {
-			return map[string]any{"kind": "video", "installed": true, "href": href, "data_video": dataVideo, "video": vid}
+			return map[string]interface{}{"kind": "video", "installed": true, "href": href, "data_video": dataVideo, "video": vid}
 		}
-		return map[string]any{"kind": "unknown", "installed": false, "href": href, "data_video": dataVideo, "message": "Could not resolve MP4 video stream via jw.org API."}
+		return map[string]interface{}{"kind": "unknown", "installed": false, "href": href, "data_video": dataVideo, "message": "Could not resolve MP4 video stream via jw.org API."}
 	}
 
 	// jw.org/finder publication links
@@ -1794,7 +1794,7 @@ func (s *Service) ResolveJwpubLink(ctx context.Context, href, dataVideo string, 
 				if local := s.Store.FindLocalPublication(fPub, fIssue, fLang); local != nil {
 					if toc, err := jwpub.GetTOC(local.DBPath); err == nil && toc.DefaultDocID != nil {
 						if doc, err := jwpub.GetDocument(local.DBPath, *toc.DefaultDocID, local.MediaURLPrefix); err == nil {
-							return map[string]any{
+							return map[string]interface{}{
 								"kind":                "publication",
 								"installed":           true,
 								"is_same_publication": currentPubID != nil && local.ID == *currentPubID,
@@ -1814,7 +1814,7 @@ func (s *Service) ResolveJwpubLink(ctx context.Context, href, dataVideo string, 
 					issInt, _ = strconv.Atoi(fIssue + "00")
 				}
 				if cat := s.Store.FindCatalogEntry(fLang, fPub, issInt); cat != nil {
-					return map[string]any{
+					return map[string]interface{}{
 						"kind":            "publication",
 						"installed":       false,
 						"href":            href,
@@ -1895,7 +1895,7 @@ func (s *Service) ResolveJwpubLink(ctx context.Context, href, dataVideo string, 
 			biblePub = s.Store.FindBiblePublication(activeLang)
 		}
 		if biblePub == nil {
-			return map[string]any{
+			return map[string]interface{}{
 				"kind":            "bible",
 				"installed":       false,
 				"href":            href,
@@ -1977,7 +1977,7 @@ func (s *Service) ResolveJwpubLink(ctx context.Context, href, dataVideo string, 
 			rsgTitle = rsgPub.Title
 		}
 
-		return map[string]any{
+		return map[string]interface{}{
 			"kind":              "bible",
 			"installed":         true,
 			"href":              href,
@@ -2047,7 +2047,7 @@ func (s *Service) ResolveJwpubLink(ctx context.Context, href, dataVideo string, 
 			if songNum != nil {
 				audioTrack = s.GetSongAudio(ctx, *songNum, targetLang)
 			}
-			var pubID, docID any
+			var pubID, docID interface{}
 			pubTitle := "“Sing Out Joyfully” to Jehovah (sjj)"
 			title := "Song"
 			if songNum != nil {
@@ -2063,7 +2063,7 @@ func (s *Service) ResolveJwpubLink(ctx context.Context, href, dataVideo string, 
 				title = songDoc.Title
 				htmlStr = songDoc.HTML
 			}
-			return map[string]any{
+			return map[string]interface{}{
 				"kind":            "song",
 				"installed":       sjjPub != nil && songDoc != nil,
 				"href":            href,
@@ -2080,7 +2080,7 @@ func (s *Service) ResolveJwpubLink(ctx context.Context, href, dataVideo string, 
 		}
 
 		if localPub, doc := s.findLocalDocByMepsID(mepsDocID, currentPubID, targetLang); localPub != nil && doc != nil {
-			return map[string]any{
+			return map[string]interface{}{
 				"kind":                "publication",
 				"installed":           true,
 				"is_same_publication": currentPubID != nil && localPub.ID == *currentPubID,
@@ -2107,7 +2107,7 @@ func (s *Service) ResolveJwpubLink(ctx context.Context, href, dataVideo string, 
 				coverProxy = proxiedThumbPtr(cached.CoverURL)
 			}
 			title := firstStr(fmt.Sprint(catPub["IssueTitle"]), fmt.Sprint(catPub["ShortTitle"]), fmt.Sprint(catPub["Title"]))
-			return map[string]any{
+			return map[string]interface{}{
 				"kind":            "publication",
 				"installed":       false,
 				"href":            href,
@@ -2124,7 +2124,7 @@ func (s *Service) ResolveJwpubLink(ctx context.Context, href, dataVideo string, 
 		}
 	}
 
-	return map[string]any{
+	return map[string]interface{}{
 		"kind":       "unknown",
 		"installed":  false,
 		"href":       href,
@@ -2198,7 +2198,7 @@ func formatDurationSec(sec float64) string {
 
 // GetDocumentMedia extracts all local images from the JWPUB document and resolves all
 // referenced videos and songs concurrently with live downloaded status.
-func (s *Service) GetDocumentMedia(ctx context.Context, pubID, docID int) (map[string]any, error) {
+func (s *Service) GetDocumentMedia(ctx context.Context, pubID, docID int) (map[string]interface{}, error) {
 	pub, err := s.Store.GetPublication(pubID)
 	if err != nil {
 		return nil, err
@@ -2245,7 +2245,7 @@ func (s *Service) GetDocumentMedia(ctx context.Context, pubID, docID int) (map[s
 	}
 	wg.Wait()
 
-	return map[string]any{
+	return map[string]interface{}{
 		"publication_id": pubID,
 		"document_id":    docID,
 		"title":          assets.Title,

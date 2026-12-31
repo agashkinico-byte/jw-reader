@@ -27,11 +27,11 @@ Built in pure **Go (`CGO_ENABLED=0`)** with embedded UI and SQLite — no Python
 3. Open **`JW_Reader`** and double-click **`JW_Reader.exe`** *(if SmartScreen prompts once, click **More info → Run anyway**)*.
 4. All publications, notes, playlists, and media stay neatly inside **`JW_Reader\library\`**.
 
-#### 🍎 macOS (Apple Silicon & Intel)
-1. Download **`JW_Reader_v2.0_macOS_Apple_Silicon_M1-M4.zip`** (M1–M4) or **`JW_Reader_v2.0_macOS_Intel_Sierra_to_Sonoma.zip`** (Intel).
-2. Double-click the `.zip` file to unpack **`JW_Reader.app`**, then drag it into **Applications**.
-3. Open **Applications**, **Right-click** **`JW_Reader.app`** → **Open** → click **Open** (first launch only).
-4. All data is stored automatically in `~/Library/Application Support/JW_Reader/library/`.
+#### 🍎 macOS (Apple Silicon & Intel — Sierra 10.12+)
+1. Download **`JW_Reader_v2.0_macOS_Apple_Silicon_M1-M4.zip`** (M1–M4) or **`JW_Reader_v2.0_macOS_Intel_Sierra_to_Sonoma.zip`** (Intel Sierra 10.12+).
+2. Double-click the `.zip` file to unpack the **`JW_Reader`** folder.
+3. Open **`JW_Reader`**, **Right-click** **`Install_and_Run_macOS.command`** → **Open** → **Open** *(clears Apple Gatekeeper quarantine so macOS never says "file is damaged", installs `JW_Reader.app` into **Applications**, and launches it)*.
+4. Afterwards, launch **JW Reader** anytime from **Applications** *(manual Terminal alternative: `xattr -cr /Applications/JW_Reader.app`)*.
 
 #### 🐧 Linux (64-bit & 32-bit)
 1. Download **`JW_Reader_v2.0_Linux_64bit_Mint_Ubuntu_Debian_Arch.tar.gz`** (or `32bit_Older_PCs` for older 32-bit PCs).
@@ -73,11 +73,11 @@ Built in pure **Go (`CGO_ENABLED=0`)** with embedded UI and SQLite — no Python
 3. Откройте папку **`JW_Reader`** и запустите **`JW_Reader.exe`** двойным кликом *(если Windows SmartScreen покажет уведомление при первом запуске, нажмите **Подробнее → Выполнить в любом случае**)*.
 4. Все публикации, заметки, плейлисты и медиа аккуратно хранятся в одной подпапке **`JW_Reader\library\`**.
 
-#### 🍎 macOS (Apple Silicon и Intel)
-1. Скачайте **`JW_Reader_v2.0_macOS_Apple_Silicon_M1-M4.zip`** (для M1–M4) или **`JW_Reader_v2.0_macOS_Intel_Sierra_to_Sonoma.zip`** (для Intel Mac).
-2. Откройте `.zip` двойным кликом, чтобы распаковать **`JW_Reader.app`**, и перетащите его в **Программы (Applications)**.
-3. Откройте **Программы**, нажмите **правой кнопкой** по **`JW_Reader.app`** → **Открыть** → **Открыть** (только при первом запуске).
-4. Все данные автоматически сохраняются в `~/Library/Application Support/JW_Reader/library/`.
+#### 🍎 macOS (Apple Silicon и Intel — от Sierra 10.12+)
+1. Скачайте **`JW_Reader_v2.0_macOS_Apple_Silicon_M1-M4.zip`** (для M1–M4) или **`JW_Reader_v2.0_macOS_Intel_Sierra_to_Sonoma.zip`** (для Intel от Sierra 10.12+).
+2. Откройте `.zip` двойным кликом — распакуется папка **`JW_Reader`**.
+3. Откройте **`JW_Reader`**, нажмите **правой кнопкой** по **`Install_and_Run_macOS.command`** → **Открыть** → **Открыть** *(скрипт автоматически снимает карантин macOS Gatekeeper, чтобы не было ошибки «файл повреждён», устанавливает `JW_Reader.app` в **Программы** и запускает его)*.
+4. Далее запускайте **JW Reader** обычным кликом из папки **«Программы»** *(или вручную в Терминале: `xattr -cr /Applications/JW_Reader.app`)*.
 
 #### 🐧 Linux (64-bit и 32-bit)
 1. Скачайте **`JW_Reader_v2.0_Linux_64bit_Mint_Ubuntu_Debian_Arch.tar.gz`** (или `32bit_Older_PCs` для старых 32-битных ПК).

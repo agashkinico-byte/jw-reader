@@ -316,7 +316,7 @@ func buildTransport(rawProxy string) (*http.Transport, error) {
 }
 
 // GetJSON performs an HTTP GET and decodes JSON into dst.
-func (c *Client) GetJSON(ctx context.Context, targetURL string, dst any) error {
+func (c *Client) GetJSON(ctx context.Context, targetURL string, dst interface{}) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
 	if err != nil {
 		return err
@@ -465,23 +465,23 @@ func (c *Client) GetAvailableFiles(ctx context.Context, q MediaLinksQuery) (stri
 	}
 
 	targetURL := GetPubMediaLinksURL + "?" + params.Encode()
-	var payload map[string]any
+	var payload map[string]interface{}
 	if err := c.GetJSON(ctx, targetURL, &payload); err != nil {
 		return "", nil, err
 	}
 
 	pubName, _ := payload["pubName"].(string)
-	filesRoot, _ := payload["files"].(map[string]any)
+	filesRoot, _ := payload["files"].(map[string]interface{})
 	if len(filesRoot) == 0 {
 		return pubName, nil, nil
 	}
 
-	var langBlock map[string]any
-	if lb, ok := filesRoot[lang].(map[string]any); ok {
+	var langBlock map[string]interface{}
+	if lb, ok := filesRoot[lang].(map[string]interface{}); ok {
 		langBlock = lb
 	} else {
 		for _, v := range filesRoot {
-			if lb, ok := v.(map[string]any); ok {
+			if lb, ok := v.(map[string]interface{}); ok {
 				langBlock = lb
 				break
 			}
@@ -498,16 +498,16 @@ func (c *Client) GetAvailableFiles(ctx context.Context, q MediaLinksQuery) (stri
 		if targetFmt != "" && !strings.EqualFold(fmtName, targetFmt) {
 			continue
 		}
-		entries, ok := rawEntries.([]any)
+		entries, ok := rawEntries.([]interface{})
 		if !ok {
 			continue
 		}
 		for _, rawEntry := range entries {
-			entry, ok := rawEntry.(map[string]any)
+			entry, ok := rawEntry.(map[string]interface{})
 			if !ok {
 				continue
 			}
-			fileInfo, _ := entry["file"].(map[string]any)
+			fileInfo, _ := entry["file"].(map[string]interface{})
 			fileURL, _ := fileInfo["url"].(string)
 			if fileURL == "" {
 				continue
@@ -523,16 +523,16 @@ func (c *Client) GetAvailableFiles(ctx context.Context, q MediaLinksQuery) (stri
 			mime, _ := entry["mimetype"].(string)
 			label, _ := entry["label"].(string)
 			thumbURL := ""
-			if ti, ok := entry["trackImage"].(map[string]any); ok {
+			if ti, ok := entry["trackImage"].(map[string]interface{}); ok {
 				thumbURL, _ = ti["url"].(string)
 			}
 			if thumbURL == "" {
-				if pi, ok := payload["pubImage"].(map[string]any); ok {
+				if pi, ok := payload["pubImage"].(map[string]interface{}); ok {
 					thumbURL, _ = pi["url"].(string)
 				}
 			}
 			subURL := ""
-			if subMap, ok := entry["subtitles"].(map[string]any); ok {
+			if subMap, ok := entry["subtitles"].(map[string]interface{}); ok {
 				subURL, _ = subMap["url"].(string)
 			}
 
@@ -557,12 +557,12 @@ func (c *Client) GetAvailableFiles(ctx context.Context, q MediaLinksQuery) (stri
 
 // ==================== Mediator v1 Video / Audio API ====================
 
-func pickBestMediaThumb(images map[string]any) string {
+func pickBestMediaThumb(images map[string]interface{}) string {
 	if images == nil {
 		return ""
 	}
 	for _, aspect := range []string{"wss", "wsr", "lsr", "sqr", "sqs", "pnr"} {
-		grp, ok := images[aspect].(map[string]any)
+		grp, ok := images[aspect].(map[string]interface{})
 		if !ok {
 			continue
 		}
@@ -589,8 +589,8 @@ func qualityRank(label string) int {
 	return v
 }
 
-func normalizeMediatorItem(raw map[string]any) *MediatorMediaItem {
-	rawFiles, _ := raw["files"].([]any)
+func normalizeMediatorItem(raw map[string]interface{}) *MediatorMediaItem {
+	rawFiles, _ := raw["files"].([]interface{})
 	mType := strings.ToLower(jsonString(raw["type"]))
 	if mType == "" {
 		mType = "video"
@@ -601,12 +601,12 @@ func normalizeMediatorItem(raw map[string]any) *MediatorMediaItem {
 	subtitlesURL := ""
 	seen := map[string]bool{}
 	for _, rf := range rawFiles {
-		f, ok := rf.(map[string]any)
+		f, ok := rf.(map[string]interface{})
 		if !ok {
 			continue
 		}
 		if subtitlesURL == "" {
-			if subMap, ok := f["subtitles"].(map[string]any); ok {
+			if subMap, ok := f["subtitles"].(map[string]interface{}); ok {
 				subtitlesURL = strings.TrimSpace(jsonString(subMap["url"]))
 			}
 		}
@@ -676,7 +676,7 @@ func normalizeMediatorItem(raw map[string]any) *MediatorMediaItem {
 	if durFmt == "" {
 		durFmt = jsonString(raw["durationFormattedMinSec"])
 	}
-	imgs, _ := raw["images"].(map[string]any)
+	imgs, _ := raw["images"].(map[string]interface{})
 	mt := "video"
 	if isAudio {
 		mt = "audio"
@@ -706,20 +706,20 @@ func (c *Client) GetMediatorCategory(ctx context.Context, categoryKey, lang stri
 		categoryKey = "VideoOnDemand"
 	}
 	targetURL := fmt.Sprintf(MediatorCategoryURL, url.PathEscape(lang), url.PathEscape(categoryKey))
-	var payload map[string]any
+	var payload map[string]interface{}
 	if err := c.GetJSON(ctx, targetURL, &payload); err != nil {
 		return nil, err
 	}
 
-	cat, _ := payload["category"].(map[string]any)
+	cat, _ := payload["category"].(map[string]interface{})
 	if cat == nil {
-		cat = map[string]any{}
+		cat = map[string]interface{}{}
 	}
 
 	mediaItems := []MediatorMediaItem{}
-	if rawMedia, ok := cat["media"].([]any); ok {
+	if rawMedia, ok := cat["media"].([]interface{}); ok {
 		for _, rm := range rawMedia {
-			if m, ok := rm.(map[string]any); ok {
+			if m, ok := rm.(map[string]interface{}); ok {
 				if norm := normalizeMediatorItem(m); norm != nil {
 					mediaItems = append(mediaItems, *norm)
 				}
@@ -728,18 +728,18 @@ func (c *Client) GetMediatorCategory(ctx context.Context, categoryKey, lang stri
 	}
 
 	subcats := []MediatorSubcategory{}
-	if rawSubs, ok := cat["subcategories"].([]any); ok {
+	if rawSubs, ok := cat["subcategories"].([]interface{}); ok {
 		for _, rs := range rawSubs {
-			sc, ok := rs.(map[string]any)
+			sc, ok := rs.(map[string]interface{})
 			if !ok {
 				continue
 			}
-			scImgs, _ := sc["images"].(map[string]any)
+			scImgs, _ := sc["images"].(map[string]interface{})
 			scThumb := pickBestMediaThumb(scImgs)
-			scMedia, _ := sc["media"].([]any)
+			scMedia, _ := sc["media"].([]interface{})
 			if scThumb == "" && len(scMedia) > 0 {
-				if firstM, ok := scMedia[0].(map[string]any); ok {
-					fiImgs, _ := firstM["images"].(map[string]any)
+				if firstM, ok := scMedia[0].(map[string]interface{}); ok {
+					fiImgs, _ := firstM["images"].(map[string]interface{})
 					scThumb = pickBestMediaThumb(fiImgs)
 				}
 			}
@@ -763,7 +763,7 @@ func (c *Client) GetMediatorCategory(ctx context.Context, categoryKey, lang stri
 		}
 	}
 
-	catImgs, _ := cat["images"].(map[string]any)
+	catImgs, _ := cat["images"].(map[string]interface{})
 	catThumb := pickBestMediaThumb(catImgs)
 	if catThumb == "" && len(mediaItems) > 0 {
 		catThumb = mediaItems[0].ThumbnailURL
@@ -799,15 +799,15 @@ func (c *Client) GetMediatorMediaItem(ctx context.Context, lank, lang string) (*
 		lang = "E"
 	}
 	targetURL := fmt.Sprintf(MediatorMediaItemURL, url.PathEscape(lang), url.PathEscape(strings.TrimSpace(lank)))
-	var payload map[string]any
+	var payload map[string]interface{}
 	if err := c.GetJSON(ctx, targetURL, &payload); err != nil {
 		return nil, err
 	}
-	list, _ := payload["media"].([]any)
+	list, _ := payload["media"].([]interface{})
 	if len(list) == 0 {
 		return nil, nil
 	}
-	if first, ok := list[0].(map[string]any); ok {
+	if first, ok := list[0].(map[string]interface{}); ok {
 		return normalizeMediatorItem(first), nil
 	}
 	return nil, nil
@@ -1002,14 +1002,14 @@ func (c *Client) FetchCachedSubtitles(ctx context.Context, rawURL, cacheDir stri
 	return saved, nil
 }
 
-func jsonString(v any) string {
+func jsonString(v interface{}) string {
 	if s, ok := v.(string); ok {
 		return s
 	}
 	return ""
 }
 
-func jsonInt64(v any) int64 {
+func jsonInt64(v interface{}) int64 {
 	switch x := v.(type) {
 	case float64:
 		return int64(x)
@@ -1028,7 +1028,7 @@ func jsonInt64(v any) int64 {
 	}
 }
 
-func jsonFloat64(v any) float64 {
+func jsonFloat64(v interface{}) float64 {
 	switch x := v.(type) {
 	case float64:
 		return x
@@ -1044,7 +1044,7 @@ func jsonFloat64(v any) float64 {
 	}
 }
 
-func jsonOptInt(v any) *int {
+func jsonOptInt(v interface{}) *int {
 	if v == nil {
 		return nil
 	}

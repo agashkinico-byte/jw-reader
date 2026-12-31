@@ -34,7 +34,7 @@ type Server struct {
 	LiteMode  bool
 	OnQuit    func()
 	uiFS      fs.FS
-	mux       *http.ServeMux
+	mux       *miniRouter
 }
 
 // New constructs and wires all HTTP routes matching the `/ui/app.js` contract.
@@ -60,7 +60,7 @@ func New(store *db.Store, appPaths paths.AppPaths, liteMode bool, onQuit func())
 		LiteMode:  liteMode,
 		OnQuit:    onQuit,
 		uiFS:      subUI,
-		mux:       http.NewServeMux(),
+		mux:       newMiniRouter(),
 	}
 	s.registerRoutes()
 	return s, nil
@@ -163,7 +163,7 @@ func (s *Server) registerRoutes() {
 
 // ==================== Helpers ====================
 
-func writeJSON(w http.ResponseWriter, status int, payload any) {
+func writeJSON(w http.ResponseWriter, status int, payload interface{}) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(payload)
@@ -174,7 +174,7 @@ func writeError(w http.ResponseWriter, status int, detail string) {
 }
 
 func pathInt(r *http.Request, name string) (int, error) {
-	return strconv.Atoi(r.PathValue(name))
+	return strconv.Atoi(pathParam(r, name))
 }
 
 func queryInt(r *http.Request, name string, fallback int) int {
@@ -215,7 +215,7 @@ func queryBool(r *http.Request, name string, fallback bool) bool {
 	}
 }
 
-func stringifyIssue(v any) string {
+func stringifyIssue(v interface{}) string {
 	switch x := v.(type) {
 	case nil:
 		return ""
@@ -269,7 +269,7 @@ func (s *Server) handleProjectorPage(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	pubs, _ := s.Store.ListPublications("")
-	writeJSON(w, http.StatusOK, map[string]any{
+	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"status":             "ok",
 		"backend":            "go",
 		"cgo":                false,
@@ -280,7 +280,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDownloadsProgress(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{
+	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"downloads": s.Service.Progress.Snapshot(),
 	})
 }
@@ -296,7 +296,7 @@ func (s *Server) handleShutdown(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleLanguages(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{
+	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"current_pub_lang": s.Store.GetLanguage(),
 		"current_ui_lang":  s.Store.GetUILanguage(),
 		"languages":        db.SupportedLanguages,
@@ -315,7 +315,7 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
-	var payload map[string]any
+	var payload map[string]interface{}
 	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON settings payload")
 		return
@@ -427,7 +427,7 @@ func (s *Server) handleGetTOC(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"publication":    pub,
 		"toc":            toc,
 		"meps_to_doc_id": toc.MepsToDocID,
@@ -457,7 +457,7 @@ func (s *Server) handleGetDocument(w http.ResponseWriter, r *http.Request) {
 	}
 	pID := pubID
 	dID := docID
-	writeJSON(w, http.StatusOK, map[string]any{
+	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"document_id":      doc.DocumentID,
 		"meps_document_id": doc.MepsDocumentID,
 		"class":            doc.Class,
@@ -510,7 +510,7 @@ func (s *Server) handleSaveAnswer(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"saved": true, "field_id": req.FieldID})
+	writeJSON(w, http.StatusOK, map[string]interface{}{"saved": true, "field_id": req.FieldID})
 }
 
 func (s *Server) handleDocumentAudio(w http.ResponseWriter, r *http.Request) {
@@ -560,7 +560,7 @@ func (s *Server) handleListSongs(w http.ResponseWriter, r *http.Request) {
 	if format == "" {
 		format = "video"
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"langwritten": lang,
 		"format":      format,
 		"count":       len(songs),
@@ -713,7 +713,7 @@ func (s *Server) handleBibleIntro(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusNotFound, err.Error())
 				return
 			}
-			writeJSON(w, http.StatusOK, map[string]any{
+			writeJSON(w, http.StatusOK, map[string]interface{}{
 				"publication_id": biblePub.ID,
 				"book":           bNum,
 				"book_title":     b.DisplayTitle,
@@ -825,7 +825,7 @@ func (s *Server) handleSyncCatalog(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleDownloadCatalogPub(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Pub         string `json:"pub"`
-		Issue       any    `json:"issue"`
+		Issue       interface{}    `json:"issue"`
 		LangWritten string `json:"langwritten"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.Pub) == "" {
@@ -898,7 +898,7 @@ func (s *Server) handleLatestVideos(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"langwritten": s.Store.GetLanguage(),
 		"count":       len(videos),
 		"videos":      videos,
@@ -906,7 +906,7 @@ func (s *Server) handleLatestVideos(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleMediaCategory(w http.ResponseWriter, r *http.Request) {
-	key := r.PathValue("category_key")
+	key := pathParam(r, "category_key")
 	refresh := queryBool(r, "refresh", false)
 	cat, err := s.Service.GetMediatorCategory(r.Context(), key, refresh)
 	if err != nil {
@@ -967,15 +967,15 @@ func (s *Server) handleDownloadAudioMP3(w http.ResponseWriter, r *http.Request) 
 
 func (s *Server) handleDownloadedMedia(w http.ResponseWriter, r *http.Request) {
 	videos, audio := s.Service.GetDownloadedMedia()
-	writeJSON(w, http.StatusOK, map[string]any{
+	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"videos": videos,
 		"audio":  audio,
 	})
 }
 
 func (s *Server) handleDeleteDownloadedMedia(w http.ResponseWriter, r *http.Request) {
-	mediaType := strings.ToLower(strings.TrimSpace(r.PathValue("media_type")))
-	guid := r.PathValue("guid")
+	mediaType := strings.ToLower(strings.TrimSpace(pathParam(r, "media_type")))
+	guid := pathParam(r, "guid")
 	var ok bool
 	switch mediaType {
 	case "video":

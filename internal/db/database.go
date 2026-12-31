@@ -1035,7 +1035,7 @@ func (s *Store) FindCatalogEntry(lang, keySymbol string, issueTag int) *CatalogE
 
 func (s *Store) QueryCatalog(lang, category, search string, limit, offset int) (int, []CatalogEntry) {
 	where := []string{"langwritten = ?"}
-	args := []any{lang}
+	args := []interface{}{lang}
 
 	normCat := NormalizeCategory(category)
 	if normCat != "" && normCat != "All" {
@@ -1063,7 +1063,7 @@ func (s *Store) QueryCatalog(lang, category, search string, limit, offset int) (
 	var total int
 	_ = s.DB.QueryRow(`SELECT COUNT(*) FROM catalog_cache WHERE `+whereSQL, args...).Scan(&total)
 
-	qArgs := append(append([]any{}, args...), limit, offset)
+	qArgs := append(append([]interface{}{}, args...), limit, offset)
 	rows, err := s.DB.Query(`
 		SELECT id, catalog_pub_id, langwritten, meps_language_id, key_symbol, symbol,
 		       issue_tag, year, pub_type_id, category, title, COALESCE(short_title,''),
@@ -1301,7 +1301,7 @@ func parseTagsJSON(raw string) []string {
 
 func (s *Store) ListHighlights(targetType string, pubID, docID, bookNum, chNum *int, tag, search string, savedOnly bool) []Highlight {
 	var where []string
-	var args []any
+	var args []interface{}
 	if targetType != "" {
 		where = append(where, "target_type = ?")
 		args = append(args, targetType)

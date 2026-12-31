@@ -94,7 +94,7 @@ func TestPlaylistsCRUDUploadAndProjector(t *testing.T) {
 	imgResp.Body.Close()
 
 	// 5. Reorder (photo first, song second)
-	reBody, _ := json.Marshal(map[string]any{"item_ids": []int{it2.ID, it1.ID}})
+	reBody, _ := json.Marshal(map[string]interface{}{"item_ids": []int{it2.ID, it1.ID}})
 	resp, err = http.Post(ts.URL+"/api/playlists/"+itoa(pl.ID)+"/reorder", "application/json", bytes.NewReader(reBody))
 	if err != nil || resp.StatusCode != 200 {
 		t.Fatalf("reorder failed: %v", err)
@@ -107,7 +107,7 @@ func TestPlaylistsCRUDUploadAndProjector(t *testing.T) {
 	}
 
 	// 6. Project photo onto Second Display
-	pCmd, _ := json.Marshal(map[string]any{"action": "show_image", "src": it2.Src, "title": it2.Title, "image_id": "pl-item"})
+	pCmd, _ := json.Marshal(map[string]interface{}{"action": "show_image", "src": it2.Src, "title": it2.Title, "image_id": "pl-item"})
 	resp, err = http.Post(ts.URL+"/api/projector/command", "application/json", bytes.NewReader(pCmd))
 	if err != nil || resp.StatusCode != 200 {
 		t.Fatalf("projector command failed: %v", err)
