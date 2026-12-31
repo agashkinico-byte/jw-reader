@@ -1,9 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
-  <!-- Pixel-crisp minimalist tray/favicon tile: Bold Open Book + Clean Light Spark -->
-  <rect x="2" y="2" width="60" height="60" rx="14" fill="#111318" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="2"/>
-  <!-- Minimalist light star/glow above center of book -->
-  <path d="M 32 9 L 34.8 16.2 L 42 19 L 34.8 21.8 L 32 29 L 29.2 21.8 L 22 19 L 29.2 16.2 Z" fill="#FFFFFF"/>
-  <!-- Bold solid open book silhouette (razor sharp even at 16x16!) -->
-  <path d="M 10 31 C 17 29 25 30 30 35 L 30 52 C 25 48 17 47 10 49 Z" fill="#FFFFFF"/>
-  <path d="M 54 31 C 47 29 39 30 34 35 L 34 52 C 39 48 47 47 54 49 Z" fill="#FFFFFF"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- Minimalist Monochrome Single-Element Open Book -->
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="#111318" stroke="#FFFFFF" stroke-opacity="0.16" stroke-width="8"/>
+  <!-- Left Page -->
+  <path d="M 88 156 C 142 138 206 146 244 184 L 244 374 C 206 340 142 332 88 350 Z" fill="#FFFFFF"/>
+  <!-- Right Page -->
+  <path d="M 424 156 C 370 138 306 146 268 184 L 268 374 C 306 340 370 332 424 350 Z" fill="#FFFFFF"/>
 </svg>
