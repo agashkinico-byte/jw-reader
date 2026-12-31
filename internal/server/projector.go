@@ -67,7 +67,7 @@ func NewProjectorHub() *ProjectorHub {
 			Mode:             "yeartext",
 			Volume:           1.0,
 			YeartextFontSize: 54,
-			UpdatedAt:        time.Now().UnixMilli(),
+			UpdatedAt:        time.Now().UnixNano() / int64(time.Millisecond),
 		},
 		clients: map[chan []byte]string{},
 	}
@@ -101,7 +101,7 @@ func (h *ProjectorHub) SetYeartext(text, citation string, fontSize int) Projecto
 		h.state.YeartextFontSize = fontSize
 	}
 	h.state.Version++
-	h.state.UpdatedAt = time.Now().UnixMilli()
+	h.state.UpdatedAt = time.Now().UnixNano() / int64(time.Millisecond)
 	st := h.state
 	st.ProjectorOnline = h.hasProjectorLocked()
 	h.broadcastLocked(st)
@@ -225,7 +225,7 @@ func (h *ProjectorHub) Apply(cmd ProjectorCommand) ProjectorState {
 		}
 	}
 	h.state.Version++
-	h.state.UpdatedAt = time.Now().UnixMilli()
+	h.state.UpdatedAt = time.Now().UnixNano() / int64(time.Millisecond)
 	st := h.state
 	st.ProjectorOnline = h.hasProjectorLocked()
 	h.broadcastLocked(st)
